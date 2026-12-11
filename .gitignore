@@ -1,0 +1,9 @@
+node_modules/
+dist/
+qa/
+.DS_Store
+__pycache__/
+*.pyc
+companion/.cache/
+
+companion/.venv/
