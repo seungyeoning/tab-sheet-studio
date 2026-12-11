@@ -10,7 +10,13 @@ import {
   safeName,
   medianBytes,
 } from "./detector.js";
-import { exportPDF, exportZIP, download, renderClean } from "./outputs.js";
+import {
+  exportPDF,
+  exportZIP,
+  download,
+  renderClean,
+  buildPDF,
+} from "./outputs.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const icons = {
@@ -38,7 +44,7 @@ $("#app").innerHTML = `
 <section class="panel video-panel"><div class="panel-heading"><h3>${icon("crop")} 악보 영역</h3><span id="videoMeta" class="meta">영상을 연결해주세요</span></div><div class="stage" id="stage"><canvas id="preview" width="1280" height="720"></canvas><div id="cropBox" class="crop-box" hidden><span>악보만 포함하도록 드래그</span><i></i></div><div class="stage-empty" id="stageEmpty">${icon("music")}<strong>악보가 있는 영역을 선택하세요</strong><span>위쪽이든 아래쪽이든, 한 줄 전체가 들어가게.</span></div></div><div class="scrubber"><button id="previewPlay" class="icon-button" title="재생 / 일시정지" disabled>${icon("play")}</button><input id="seek" type="range" min="0" max="1" value="0" step="0.05" aria-label="영상 위치" disabled/><span id="currentTime">00:00.000</span></div><div class="crop-toolbar"><div class="segmented"><button data-crop="top">위쪽</button><button data-crop="bottom">아래쪽</button><button data-crop="all">전체</button></div><button id="autoCrop" class="text-button">${icon("spark")} 자동 영역 찾기</button><button id="captureNow" class="text-button" disabled>+ 현재 화면 추가</button></div><div class="crop-values">${["x", "y", "w", "h"].map((v, i) => `<label>${["왼쪽", "위쪽", "너비", "높이"][i]} <input id="crop-${v}" type="number" min="0" max="100" step="0.1" value="${[0, 0, 100, 29][i]}"/> %</label>`).join("")}</div></section>
 <section class="panel progress-panel"><div class="progress-header"><div><strong id="statusTitle">영상을 연결하면 준비 완료</strong><p id="statusText" role="status" aria-live="polite">악보 영역을 선택한 뒤 자동 감지를 시작하세요.</p></div><button id="analyze" class="button primary" disabled>${icon("spark")} 자동 캡처 시작</button><button id="stop" class="button" hidden>중지</button></div><div class="progress-track"><i id="progressFill"></i></div><div class="progress-meta"><span id="sampleCount">0개 프레임 확인</span><span id="changeScore">변화량 0.00%</span><span id="countSummary">0장 캡처</span></div></section>
 </div><aside class="sidebar"><section class="panel settings-panel"><div class="panel-heading"><h3>${icon("settings")} 감지 조절</h3><button id="resetDetection" class="text-button muted">기본값</button></div><label class="control-label">변경 민감도 <output id="sensitivityValue">균형</output></label><input id="sensitivity" type="range" min="1" max="10" value="6"/><div class="range-caption"><span>큰 변화만</span><span>작은 변화도</span></div><label class="control-label" for="sampleRate">검사 간격 <select id="sampleRate"><option value="0.1">0.1초 · 정밀</option><option value="0.2" selected>0.2초 · 기본</option><option value="0.5">0.5초 · 빠르게</option></select></label><label class="control-label" for="settle">전환 대기 <select id="settle"><option value="2">2회 안정</option><option value="3" selected>3회 안정</option><option value="5">5회 안정</option></select></label><label class="check-row"><input id="ignorePlayhead" type="checkbox" checked/><span>움직이는 재생선 무시</span></label><p class="hint">검사 간격보다 짧은 악보는 놓칠 수 있습니다. 빠른 곡은 정밀 검사를 선택하세요.</p><div class="algorithm-note"><i></i><span>빈 화면 제외 → 숫자 변화 감지 → 전환 완료 확인 → 한 장 저장</span></div></section>
-<section class="panel export-panel"><div class="panel-heading"><h3>${icon("file")} 악보 편집</h3><span class="pill">A4</span></div><label>악보 제목<input id="scoreTitle" placeholder="나의 연습 악보" maxlength="80"/></label><label>아티스트 / 메모<input id="scoreArtist" placeholder="아티스트 이름" maxlength="100"/></label><div class="two-controls"><label>페이지당 줄<select id="rowsPerPage"><option>4</option><option selected>5</option><option>6</option><option>7</option></select></label><label>줄 사이 여백<select id="rowGap"><option value="12">좁게</option><option value="24" selected>보통</option><option value="40">넓게</option></select></label></div><label class="check-row"><input id="whitePaper" type="checkbox" checked/><span>흰 배경 · 검은 악보</span></label><label class="control-label">선명도 <output id="contrastValue">100%</output></label><input id="contrast" type="range" min="50" max="180" value="100"/><label class="check-row"><input id="showTime" type="checkbox" checked/><span>캡처 시각 표시</span></label><button class="button primary full" id="pdf" disabled>${icon("download")} PDF 악보 다운로드</button><button class="button full" id="zip" disabled>캡처 원본 + 악보 ZIP</button><div class="project-actions"><button id="saveProject" class="text-button" disabled>작업 저장</button><label class="text-button" tabindex="0">작업 불러오기<input id="loadProject" type="file" accept=".json" hidden/></label></div><p class="hint">프렛·코드·리듬은 영상의 표기를 그대로 보존합니다. 음표를 새로 채보하는 기능은 아닙니다.</p></section></aside></div>
+<section class="panel export-panel"><div class="panel-heading"><h3>${icon("file")} 악보 편집</h3><span class="pill">A4</span></div><label>출력 양식<select id="scoreStyle"><option value="classic" selected>클래식 악보 · 샘플 기준</option><option value="studio">캡처 모음 · 기존 양식</option></select></label><p class="hint layout-hint" id="layoutHint">명조 제목, 오른쪽 크레딧, 실제 악보 높이에 맞춘 배치</p><label>악보 제목<input id="scoreTitle" placeholder="나의 연습 악보" maxlength="80"/></label><label>부제 / 앨범·튜닝 정보<input id="scoreSubtitle" placeholder="앨범, 튜닝, 카포 등 (선택)" maxlength="120"/></label><label>아티스트 / 연주<input id="scoreArtist" placeholder="아티스트 이름" maxlength="100"/></label><label>작사·작곡·편곡 정보<textarea id="scoreCredits" placeholder="작곡 · 이름&#10;편곡 · 이름" rows="2" maxlength="240"></textarea></label><label>파트명<input id="partName" placeholder="Gt. 1 (선택)" maxlength="20"/></label><div class="two-controls"><label>페이지당 최대 단<select id="rowsPerPage"><option value="auto" selected>자동 맞춤</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label><label>줄 사이 여백<select id="rowGap"><option value="12">좁게</option><option value="24" selected>보통</option><option value="40">넓게</option></select></label></div><label class="check-row"><input id="whitePaper" type="checkbox" checked/><span>흰 배경 · 검은 악보</span></label><label class="control-label">선명도 <output id="contrastValue">100%</output></label><input id="contrast" type="range" min="50" max="180" value="100"/><label class="check-row"><input id="showTime" type="checkbox"/><span>캡처 시각 표시</span></label><label class="check-row"><input id="showSource" type="checkbox"/><span>하단에 영상 출처 표시</span></label><button class="button full" id="previewPDF" disabled>악보 모양 미리보기</button><button class="button primary full" id="pdf" disabled>${icon("download")} PDF 악보 다운로드</button><button class="button full" id="zip" disabled>캡처 원본 + 악보 ZIP</button><div class="project-actions"><button id="saveProject" class="text-button" disabled>작업 저장</button><label class="text-button" tabindex="0">작업 불러오기<input id="loadProject" type="file" accept=".json" hidden/></label></div><p class="hint">프렛·코드·리듬은 영상의 표기를 그대로 보존합니다. 음표를 새로 채보하는 기능은 아닙니다.</p></section></aside></div>
 <section class="captures-section"><div class="section-heading"><div><h2>모아둔 악보 <span id="captureBadge">0</span></h2><p>겹친 화면은 빼고, 빠진 화면은 추가하세요. 반복 연주는 순서대로 남겨둡니다.</p></div><button class="text-button" id="undoDelete" hidden>삭제 되돌리기</button></div><div id="captureList" class="capture-list"><div class="empty-captures"><span>01 — 02 — 03</span><p>캡처한 악보가 여기에 차곡차곡 쌓입니다.</p></div></div></section></section>
 <section id="guide" class="guide"><span class="eyebrow">A LITTLE GUIDE</span><h2>좋은 악보를 만드는 세 가지.</h2><div class="guide-grid"><article><b>01</b><h3>한 줄을 온전히 담기</h3><p>마디 번호, 코드와 주법 기호까지 포함하세요. 연주자 화면은 영역 밖으로 빼면 감지가 정확해집니다.</p></article><article><b>02</b><h3>겹치는 순간은 기다리기</h3><p>페이지 전환 효과가 길면 전환 대기를 늘리세요. 재생선만 움직이는 장면은 자동으로 걸러냅니다.</p></article><article><b>03</b><h3>마지막은 직접 확인하기</h3><p>반복 구간과 첫·마지막 마디를 확인하세요. 캡처는 원래 순서를 유지하며 손으로 고칠 수 있습니다.</p></article></div></section></main><footer><a class="brand" href="#"><span class="brand-symbol">${icon("music")}</span><strong>마디</strong></a><p>한 곡을, 나의 속도로.</p><span>개인 연습 · 브라우저 안에서 처리</span></footer>
 <dialog id="modal"><button id="closeModal" class="modal-close icon-button" aria-label="닫기">${icon("close")}</button><div id="modalBody"></div></dialog><div id="toast" role="status" aria-live="polite"></div>`;
@@ -434,6 +440,7 @@ function updateStats() {
     `${state.samples.toLocaleString()}개 프레임 확인`;
   $("#changeScore").textContent = `변화량 ${(state.score * 100).toFixed(2)}%`;
   $("#pdf").disabled = !n || state.running;
+  $("#previewPDF").disabled = !n || state.running;
   $("#zip").disabled = !n || state.running;
   $("#saveProject").disabled = !n || state.running;
   $("#step3").classList.toggle("active", n > 0);
@@ -877,7 +884,13 @@ function outputOptions() {
   return {
     title: $("#scoreTitle").value || "나의 연습 악보",
     artist: $("#scoreArtist").value,
-    rows: +$("#rowsPerPage").value,
+    rows:
+      $("#rowsPerPage").value === "auto" ? "auto" : +$("#rowsPerPage").value,
+    style: $("#scoreStyle").value,
+    subtitle: $("#scoreSubtitle").value,
+    credits: $("#scoreCredits").value,
+    partName: $("#partName").value,
+    showSource: $("#showSource").checked,
     gap: +$("#rowGap").value,
     white: $("#whitePaper").checked,
     contrast: +$("#contrast").value / 100,
@@ -906,6 +919,41 @@ async function outputTask(kind) {
     btn.disabled = false;
   }
 }
+let pdfPreviewURL;
+function updateLayoutHint() {
+  const classic = $("#scoreStyle").value === "classic";
+  $("#layoutHint").textContent = classic
+    ? "명조 제목, 오른쪽 크레딧, 실제 악보 높이에 맞춘 배치"
+    : "캡처 모음에 제목과 시각을 함께 표시하는 기존 양식";
+}
+$("#scoreStyle").onchange = () => {
+  const classic = $("#scoreStyle").value === "classic";
+  updateLayoutHint();
+  $("#showTime").checked = !classic;
+  $("#rowsPerPage").value = classic ? "auto" : "5";
+};
+$("#previewPDF").onclick = async () => {
+  const button = $("#previewPDF");
+  button.disabled = true;
+  button.textContent = "미리보기를 만드는 중…";
+  try {
+    const bytes = await buildPDF(state.captures, outputOptions());
+    if (pdfPreviewURL) URL.revokeObjectURL(pdfPreviewURL);
+    pdfPreviewURL = URL.createObjectURL(
+      new Blob([bytes], { type: "application/pdf" }),
+    );
+    modal(
+      '<span class="eyebrow">SCORE PREVIEW</span><h2>악보 모양 미리보기</h2><iframe id="pdfPreviewFrame" class="pdf-preview-frame" title="생성한 악보 PDF 미리보기"></iframe><p class="hint">브라우저에 PDF가 표시되지 않으면 새 탭에서 열어주세요.</p><a id="pdfPreviewOpen" class="button" target="_blank" rel="noopener">새 탭에서 보기 ↗</a>',
+    );
+    $("#pdfPreviewFrame").src = pdfPreviewURL;
+    $("#pdfPreviewOpen").href = pdfPreviewURL;
+  } catch (e) {
+    toast("미리보기 생성 실패: " + e.message);
+  } finally {
+    button.disabled = !state.captures.length;
+    button.textContent = "악보 모양 미리보기";
+  }
+};
 $("#pdf").onclick = () => outputTask("pdf");
 $("#zip").onclick = () => outputTask("zip");
 async function dataURL(blob) {
@@ -1004,7 +1052,15 @@ $("#loadProject").onchange = async (e) => {
     state.source = String(p.source || "");
     $("#scoreTitle").value = p.options?.title || "";
     $("#scoreArtist").value = p.options?.artist || "";
-    $("#rowsPerPage").value = clamp(+p.options?.rows || 5, 4, 7);
+    $("#scoreStyle").value =
+      p.options?.style === "classic" ? "classic" : "studio";
+    updateLayoutHint();
+    $("#scoreSubtitle").value = p.options?.subtitle || "";
+    $("#scoreCredits").value = p.options?.credits || "";
+    $("#partName").value = p.options?.partName || "";
+    $("#showSource").checked = Boolean(p.options?.showSource);
+    $("#rowsPerPage").value =
+      p.options?.rows === "auto" ? "auto" : clamp(+p.options?.rows || 5, 2, 7);
     $("#whitePaper").checked = p.options?.white !== false;
     $("#contrast").value = clamp((+p.options?.contrast || 1) * 100, 50, 180);
     $("#showTime").checked = p.options?.showTime !== false;
@@ -1174,6 +1230,14 @@ $("#reset").onclick = () => {
   state.projectDirty = false;
   $("#scoreTitle").value = "";
   $("#scoreArtist").value = "";
+  $("#scoreSubtitle").value = "";
+  $("#scoreCredits").value = "";
+  $("#partName").value = "";
+  $("#scoreStyle").value = "classic";
+  updateLayoutHint();
+  $("#rowsPerPage").value = "auto";
+  $("#showTime").checked = false;
+  $("#showSource").checked = false;
   $("#youtubePreview").hidden = true;
   $("#undoDelete").hidden = true;
   $("#progressFill").style.width = "0%";

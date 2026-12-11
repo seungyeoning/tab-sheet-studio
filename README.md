@@ -12,6 +12,7 @@
 - 드래그 영역 지정 / 자동 영역 제안 / 재생선 무시 / 민감도·검사 간격 조절
 - 캡처별 자르기·삭제·되돌리기·순서·마디 메모
 - 흰 배경의 A4 PDF, 전체 화면 PNG + 악보 PNG ZIP, 작업 저장/복원
+- 명조체 제목·크레딧을 갖춘 클래식 악보 양식, 악보단 높이에 맞춘 자동 페이지 배치, PDF 미리보기
 
 영상과 캡처는 브라우저 안에서 처리한다. GitHub Pages에서 YouTube 프레임을 직접 읽을 수는 없으므로 링크만으로 서버 없이 자동 다운로드한다고 표시하지 않는다. 탭 캡처는 데스크톱 Chrome/Edge에서 권장하며, 모바일은 영상 파일 모드를 사용한다. 사용 권한이 있는 자료로 작업한다.
 
@@ -27,6 +28,8 @@ npm run build
 ```
 
 브라우저 테스트는 Chrome이 설치된 환경에서 개발 서버 실행 후 `node tests/browser-smoke.cjs`로 실행한다. 연결 도구의 접근 제어 테스트는 `python3 tests/companion_test.py`.
+
+출력 양식·미리보기·작업 복원·모바일 검사는 `node tests/browser-layout.cjs`로 실행한다. 별도 보관한 악보단 이미지로 검증하려면 `MADI_PANEL_DIR`에 해당 폴더를 지정한다. 참조 PDF와 곡의 캡처는 저장소에 포함하지 않는다.
 
 [알고리즘과 한계](docs/ALGORITHM.md) · [연결 도구](companion/README.md)
 
