@@ -10,7 +10,8 @@ const fs = require("fs");
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://127.0.0.1:5173/");
-  await page.locator('[data-tab="file"]').click();
+  await page.locator("#menuToggle").click();
+  await page.locator('[data-open="file"]').click();
   await page
     .locator("#videoFile")
     .setInputFiles(
@@ -20,9 +21,10 @@ const fs = require("fs");
   await page.waitForFunction(
     () => !document.querySelector("#analyze").disabled,
   );
+  await page.locator(".crop-details summary").click();
   await page.locator("#crop-h").fill("28.7");
   await page.locator("#crop-h").dispatchEvent("change");
-  await page.locator("#scoreTitle").fill("좋지 아니한가 · 웹 분석 검증");
+
   await page.locator("#analyze").click();
   const progress = setInterval(async () => {
     try {
@@ -48,6 +50,7 @@ const fs = require("fs");
   if ((await page.locator("#statusTitle").textContent()).includes("중단"))
     throw Error(await page.locator("#statusText").textContent());
   const count = await page.locator(".capture-card").count();
+  await page.locator("#scoreTitle").fill("좋지 아니한가 · 웹 분석 검증");
   await page.screenshot({ path: "qa/real-video.png", fullPage: true });
   const download = page.waitForEvent("download");
   await page.locator("#pdf").click();

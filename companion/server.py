@@ -122,7 +122,7 @@ if __name__=='__main__':
     for item in CACHE.iterdir():
         if item.is_dir() and time.time()-item.stat().st_mtime>86400:shutil.rmtree(item,ignore_errors=True)
     server=ThreadingHTTPServer(('127.0.0.1',args.port),make_handler())
-    print(f'\n마디 연결 도구\n주소: http://127.0.0.1:{args.port}\n연결 코드: {TOKEN}\n\n마디 웹사이트의 「링크 자동 가져오기」에 입력하세요.\n종료: Ctrl+C\n',flush=True)
+    print(f'\n마디 연결 도구\n주소: http://127.0.0.1:{args.port}\n연결 코드: {TOKEN}\n\n연결 링크: https://seungyeoning.github.io/tab-sheet-studio/#connect={TOKEN}&port={args.port}\n위 링크를 한 번 열고 유튜브 주소를 입력하세요.\n종료: Ctrl+C\n',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
     finally:server.server_close();POOL.shutdown(wait=False,cancel_futures=True)

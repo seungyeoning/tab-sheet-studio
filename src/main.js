@@ -1,4 +1,7 @@
 import "./style.css";
+import "./entry.css";
+import { renderApp } from "./view.js";
+import { suggestScoreRegion } from "./region.js";
 import {
   ChangeDetector,
   fingerprint,
@@ -36,18 +39,7 @@ const icons = {
 };
 const icon = (n) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[n] || icons.music}</svg>`;
-$("#app").innerHTML = `
-<header class="header"><a class="brand" href="#"><span class="brand-symbol">${icon("music")}</span><strong>마디<span>TAB SHEET STUDIO</span></strong></a><nav><a href="#workspace">작업실</a><a href="#guide">사용 방법</a><button class="text-button" id="aboutAlgorithm">알고리즘</button><a class="github-link" href="https://github.com/seungyeoning/tab-sheet-studio" target="_blank" rel="noopener">GitHub ↗</a></nav></header>
-<main><section class="hero"><div><span class="eyebrow"><i></i> 영상에서 연습까지, 한 흐름으로</span><h1>영상의 한 줄을,<br>나만의 <em>악보</em>로.</h1><p>바뀌는 타브를 놓치지 않고 모아보세요.<br>캡처를 다듬고, 차곡차곡 이어 한 권의 연습 악보로.</p><div class="hero-actions"><a class="button primary" href="#workspace">악보 만들기 ${icon("arrow")}</a><button class="button ghost" id="demo">샘플로 둘러보기</button></div><small class="privacy">영상 파일과 캡처는 이 브라우저 안에서 처리됩니다.</small></div><div class="hero-sheet" aria-hidden="true"><div class="sheet-top"><span>MY PRACTICE SHEET</span><span>01 / 04</span></div><h2>한 마디씩, 차곡차곡.</h2><div class="example-staff"></div><div class="example-staff second"></div><div class="sheet-bottom"><span><b>01</b> 영상</span><i>→</i><span><b>02</b> 캡처</span><i>→</i><span><b>03</b> 악보</span></div><span class="sheet-stamp">READY TO PLAY ${icon("check")}</span></div></section>
-<section id="workspace" class="workspace"><div class="section-heading"><div><span class="eyebrow">YOUR WORKSPACE</span><h2>한 곡을 완성하는 작업실</h2></div><button id="reset" class="text-button muted">새 프로젝트</button></div><div class="stepper"><span class="active"><b>1</b> 영상 가져오기</span><i></i><span id="step2"><b>2</b> 영역 · 변경 감지</span><i></i><span id="step3"><b>3</b> 검토 · 악보 만들기</span></div>
-<div class="workspace-grid"><div class="main-column"><section class="panel source-panel"><div class="tabs" role="tablist"><button class="selected" data-tab="youtube" role="tab" aria-selected="true">${icon("link")} 유튜브 링크</button><button data-tab="file" role="tab" aria-selected="false">${icon("upload")} 영상 파일</button><button data-tab="images" role="tab" aria-selected="false">${icon("file")} 기존 캡처</button></div><div id="source-youtube" class="source-body"><label for="youtubeUrl">연습할 영상의 링크</label><div class="input-action"><input id="youtubeUrl" type="url" placeholder="https://www.youtube.com/watch?v=…"/><button class="button dark" id="openYoutube">영상 확인 ${icon("arrow")}</button></div><p class="hint">링크를 확인한 뒤 <b>유튜브 탭 캡처</b>로 연결하세요. 연결 도구가 있다면 링크를 자동으로 가져올 수 있습니다.</p><div class="source-actions"><button class="button small" id="shareTab">${icon("play")} 유튜브 탭 캡처</button><button class="text-button" id="showCompanion">링크 자동 가져오기 ↗</button></div><div id="youtubePreview" hidden></div></div><div id="source-file" class="source-body" hidden><label class="dropzone" id="dropzone"><input type="file" id="videoFile" accept="video/*" hidden/>${icon("upload")}<strong>영상 파일을 놓거나 선택하세요</strong><span>MP4 · WebM · 브라우저에서 재생 가능한 영상</span></label><p class="hint">파일을 업로드하지 않습니다. 브라우저가 영상을 순서대로 살펴봅니다.</p></div><div id="source-images" class="source-body" hidden><label class="dropzone"><input type="file" id="imageFiles" accept="image/png,image/jpeg,image/webp" multiple hidden/>${icon("file")}<strong>이미 캡처한 이미지 가져오기</strong><span>파일명 순서로 정렬합니다. 아래에서 순서를 바꿀 수 있어요.</span></label></div></section>
-<section class="panel video-panel"><div class="panel-heading"><h3>${icon("crop")} 악보 영역</h3><span id="videoMeta" class="meta">영상을 연결해주세요</span></div><div class="stage" id="stage"><canvas id="preview" width="1280" height="720"></canvas><div id="cropBox" class="crop-box" hidden><span>악보만 포함하도록 드래그</span><i></i></div><div class="stage-empty" id="stageEmpty">${icon("music")}<strong>악보가 있는 영역을 선택하세요</strong><span>위쪽이든 아래쪽이든, 한 줄 전체가 들어가게.</span></div></div><div class="scrubber"><button id="previewPlay" class="icon-button" title="재생 / 일시정지" disabled>${icon("play")}</button><input id="seek" type="range" min="0" max="1" value="0" step="0.05" aria-label="영상 위치" disabled/><span id="currentTime">00:00.000</span></div><div class="crop-toolbar"><div class="segmented"><button data-crop="top">위쪽</button><button data-crop="bottom">아래쪽</button><button data-crop="all">전체</button></div><button id="autoCrop" class="text-button">${icon("spark")} 자동 영역 찾기</button><button id="captureNow" class="text-button" disabled>+ 현재 화면 추가</button></div><div class="crop-values">${["x", "y", "w", "h"].map((v, i) => `<label>${["왼쪽", "위쪽", "너비", "높이"][i]} <input id="crop-${v}" type="number" min="0" max="100" step="0.1" value="${[0, 0, 100, 29][i]}"/> %</label>`).join("")}</div></section>
-<section class="panel progress-panel"><div class="progress-header"><div><strong id="statusTitle">영상을 연결하면 준비 완료</strong><p id="statusText" role="status" aria-live="polite">악보 영역을 선택한 뒤 자동 감지를 시작하세요.</p></div><button id="analyze" class="button primary" disabled>${icon("spark")} 자동 캡처 시작</button><button id="stop" class="button" hidden>중지</button></div><div class="progress-track"><i id="progressFill"></i></div><div class="progress-meta"><span id="sampleCount">0개 프레임 확인</span><span id="changeScore">변화량 0.00%</span><span id="countSummary">0장 캡처</span></div></section>
-</div><aside class="sidebar"><section class="panel settings-panel"><div class="panel-heading"><h3>${icon("settings")} 감지 조절</h3><button id="resetDetection" class="text-button muted">기본값</button></div><label class="control-label">변경 민감도 <output id="sensitivityValue">균형</output></label><input id="sensitivity" type="range" min="1" max="10" value="6"/><div class="range-caption"><span>큰 변화만</span><span>작은 변화도</span></div><label class="control-label" for="sampleRate">검사 간격 <select id="sampleRate"><option value="0.1">0.1초 · 정밀</option><option value="0.2" selected>0.2초 · 기본</option><option value="0.5">0.5초 · 빠르게</option></select></label><label class="control-label" for="settle">전환 대기 <select id="settle"><option value="2">2회 안정</option><option value="3" selected>3회 안정</option><option value="5">5회 안정</option></select></label><label class="check-row"><input id="ignorePlayhead" type="checkbox" checked/><span>움직이는 재생선 무시</span></label><p class="hint">검사 간격보다 짧은 악보는 놓칠 수 있습니다. 빠른 곡은 정밀 검사를 선택하세요.</p><div class="algorithm-note"><i></i><span>빈 화면 제외 → 숫자 변화 감지 → 전환 완료 확인 → 한 장 저장</span></div></section>
-<section class="panel export-panel"><div class="panel-heading"><h3>${icon("file")} 악보 편집</h3><span class="pill">A4</span></div><label>출력 양식<select id="scoreStyle"><option value="classic" selected>클래식 악보 · 샘플 기준</option><option value="studio">캡처 모음 · 기존 양식</option></select></label><p class="hint layout-hint" id="layoutHint">명조 제목, 오른쪽 크레딧, 실제 악보 높이에 맞춘 배치</p><label>악보 제목<input id="scoreTitle" placeholder="나의 연습 악보" maxlength="80"/></label><label>부제 / 앨범·튜닝 정보<input id="scoreSubtitle" placeholder="앨범, 튜닝, 카포 등 (선택)" maxlength="120"/></label><label>아티스트 / 연주<input id="scoreArtist" placeholder="아티스트 이름" maxlength="100"/></label><label>작사·작곡·편곡 정보<textarea id="scoreCredits" placeholder="작곡 · 이름&#10;편곡 · 이름" rows="2" maxlength="240"></textarea></label><label>파트명<input id="partName" placeholder="Gt. 1 (선택)" maxlength="20"/></label><div class="two-controls"><label>페이지당 최대 단<select id="rowsPerPage"><option value="auto" selected>자동 맞춤</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label><label>줄 사이 여백<select id="rowGap"><option value="12">좁게</option><option value="24" selected>보통</option><option value="40">넓게</option></select></label></div><label class="check-row"><input id="whitePaper" type="checkbox" checked/><span>흰 배경 · 검은 악보</span></label><label class="control-label">선명도 <output id="contrastValue">100%</output></label><input id="contrast" type="range" min="50" max="180" value="100"/><label class="check-row"><input id="showTime" type="checkbox"/><span>캡처 시각 표시</span></label><label class="check-row"><input id="showSource" type="checkbox"/><span>하단에 영상 출처 표시</span></label><button class="button full" id="previewPDF" disabled>악보 모양 미리보기</button><button class="button primary full" id="pdf" disabled>${icon("download")} PDF 악보 다운로드</button><button class="button full" id="zip" disabled>캡처 원본 + 악보 ZIP</button><div class="project-actions"><button id="saveProject" class="text-button" disabled>작업 저장</button><label class="text-button" tabindex="0">작업 불러오기<input id="loadProject" type="file" accept=".json" hidden/></label></div><p class="hint">프렛·코드·리듬은 영상의 표기를 그대로 보존합니다. 음표를 새로 채보하는 기능은 아닙니다.</p></section></aside></div>
-<section class="captures-section"><div class="section-heading"><div><h2>모아둔 악보 <span id="captureBadge">0</span></h2><p>겹친 화면은 빼고, 빠진 화면은 추가하세요. 반복 연주는 순서대로 남겨둡니다.</p></div><button class="text-button" id="undoDelete" hidden>삭제 되돌리기</button></div><div id="captureList" class="capture-list"><div class="empty-captures"><span>01 — 02 — 03</span><p>캡처한 악보가 여기에 차곡차곡 쌓입니다.</p></div></div></section></section>
-<section id="guide" class="guide"><span class="eyebrow">A LITTLE GUIDE</span><h2>좋은 악보를 만드는 세 가지.</h2><div class="guide-grid"><article><b>01</b><h3>한 줄을 온전히 담기</h3><p>마디 번호, 코드와 주법 기호까지 포함하세요. 연주자 화면은 영역 밖으로 빼면 감지가 정확해집니다.</p></article><article><b>02</b><h3>겹치는 순간은 기다리기</h3><p>페이지 전환 효과가 길면 전환 대기를 늘리세요. 재생선만 움직이는 장면은 자동으로 걸러냅니다.</p></article><article><b>03</b><h3>마지막은 직접 확인하기</h3><p>반복 구간과 첫·마지막 마디를 확인하세요. 캡처는 원래 순서를 유지하며 손으로 고칠 수 있습니다.</p></article></div></section></main><footer><a class="brand" href="#"><span class="brand-symbol">${icon("music")}</span><strong>마디</strong></a><p>한 곡을, 나의 속도로.</p><span>개인 연습 · 브라우저 안에서 처리</span></footer>
-<dialog id="modal"><button id="closeModal" class="modal-close icon-button" aria-label="닫기">${icon("close")}</button><div id="modalBody"></div></dialog><div id="toast" role="status" aria-live="polite"></div>`;
+$("#app").innerHTML = renderApp(icon);
 const state = {
   video: document.createElement("video"),
   mode: null,
@@ -143,6 +135,10 @@ function animate() {
 }
 function enableSource() {
   const yes = Boolean(state.mode);
+  if (yes) showWorkspace();
+  if (yes) $(".source-panel").style.display = "";
+  $("#editor").hidden = !yes;
+  document.body.classList.toggle("has-source", yes);
   $("#stageEmpty").hidden = yes;
   $("#cropBox").hidden = !yes;
   $("#analyze").disabled = !yes || state.mode === "images";
@@ -216,8 +212,9 @@ async function loadVideo(file, title) {
   $("#videoMeta").textContent =
     `${state.video.videoWidth} × ${state.video.videoHeight} · ${timecode(state.video.duration)}`;
   if (!$("#scoreTitle").value)
-    $("#scoreTitle").value = state.source.replace(/\.[^.]+$/, "");
-  status("영상이 준비됐습니다", "악보 영역을 잡고 자동 캡처를 시작하세요.");
+    $("#scoreTitle").value =
+      title || state.source.replace(/\.(mp4|m4v|webm|mov|ogv|ogg)$/i, "");
+  status("악보 영역을 선택하세요", "드래그해서 한 줄을 담으세요.");
 }
 async function handleVideo(file) {
   if (!file) return;
@@ -317,39 +314,9 @@ $("#autoCrop").onclick = () => {
   scratch.width = w;
   scratch.height = h;
   sctx.drawImage(canvas, 0, 0, w, h);
-  const d = sctx.getImageData(0, 0, w, h).data;
-  const scores = [];
-  for (let y = 2; y < h - 2; y++) {
-    let edges = 0;
-    for (let x = 4; x < w - 4; x++) {
-      const i = (y * w + x) * 4,
-        above = ((y - 2) * w + x) * 4,
-        below = ((y + 2) * w + x) * 4;
-      const g = (d[i] + d[i + 1] + d[i + 2]) / 3,
-        a = (d[above] + d[above + 1] + d[above + 2]) / 3,
-        b = (d[below] + d[below + 1] + d[below + 2]) / 3;
-      if (Math.abs(g - (a + b) / 2) > 16) edges++;
-    }
-    scores.push({ y, score: edges / w });
-  }
-  let best = { score: 0, y: h * 0.15 };
-  const band = Math.max(35, Math.round(h * 0.26));
-  for (let y = 0; y < h - band; y++) {
-    const score = scores
-      .filter((v) => v.y >= y && v.y < y + band)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 8)
-      .reduce((s, v) => s + v.score, 0);
-    if (score > best.score) best = { score, y };
-  }
-  state.crop = {
-    x: 0,
-    y: Math.max(0, (best.y - h * 0.045) / h),
-    w: 1,
-    h: Math.min(1, (band + h * 0.13) / h),
-  };
+  state.crop = suggestScoreRegion(sctx.getImageData(0, 0, w, h).data, w, h);
   updateCrop();
-  toast("자동 제안 영역입니다. 코드와 주법 기호까지 들어가는지 확인해주세요.");
+  toast("악보 전체가 들어오는지 확인해주세요.");
 };
 function cropCanvas(source = canvas, crop = state.crop) {
   const c = document.createElement("canvas");
@@ -433,6 +400,8 @@ async function makeCapture(time, { manual = false, cleaned = null } = {}) {
   return item;
 }
 function updateStats() {
+  $("#capturesSection").hidden = !state.captures.length;
+  $("#exportPanel").hidden = !state.captures.length;
   const n = state.captures.length;
   $("#captureBadge").textContent = n;
   $("#countSummary").textContent = `${n}장 캡처`;
@@ -589,7 +558,7 @@ function busy(on) {
   $("#captureNow").disabled = on || !state.mode;
   $("#seek").disabled = on || state.mode !== "file";
   $$(
-    ".crop-values input, [data-crop], #autoCrop, #previewPlay, #reset, #demo, #sensitivity, #sampleRate, #settle, #ignorePlayhead, #videoFile, #imageFiles, #loadProject, #openYoutube, #shareTab, #showCompanion",
+    ".crop-values input, [data-crop], #autoCrop, #previewPlay, #reset, #home, #demo, #sensitivity, #sampleRate, #settle, #ignorePlayhead, #videoFile, #imageFiles, #loadProject, #openYoutube, #youtubeUrl, #shareTab, #showCompanion, #menuCompanion, [data-open]",
   ).forEach((e) => (e.disabled = on));
   updateStats();
 }
@@ -723,7 +692,7 @@ async function analyze() {
         : `${state.captures.length}개의 악보 화면을 모았습니다`,
       state.cancel
         ? "지금까지 모은 캡처는 그대로 남아 있습니다."
-        : "첫·마지막 마디와 반복 구간을 검토한 뒤 악보를 다운로드하세요.",
+        : "캡처를 확인하고 PDF로 저장하세요.",
     );
   } catch (e) {
     status("분석이 중단됐습니다", e.message);
@@ -755,18 +724,138 @@ $("#contrast").oninput = (e) =>
   ($("#contrastValue").textContent = `${e.target.value}%`);
 $("#contrast").onchange = () => renderCaptures();
 $("#whitePaper").onchange = () => renderCaptures();
-$("#openYoutube").onclick = () => {
+function showWorkspace() {
+  document.body.classList.add("working");
+  $("#workspace").hidden = false;
+  closeMenu();
+}
+function closeMenu() {
+  $("#siteMenu").hidden = true;
+  $("#menuToggle").setAttribute("aria-expanded", "false");
+}
+$("#menuToggle").onclick = () => {
+  $("#siteMenu").hidden = !$("#siteMenu").hidden;
+  $("#menuToggle").setAttribute(
+    "aria-expanded",
+    String(!$("#siteMenu").hidden),
+  );
+};
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".menu-wrap")) closeMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeMenu();
+});
+$$("[data-open]").forEach(
+  (button) =>
+    (button.onclick = () => {
+      if (state.running || jobAbort) return;
+      showWorkspace();
+      $(".source-panel").style.display = "block";
+      $(`[data-tab="${button.dataset.open}"]`).click();
+    }),
+);
+$("#home").onclick = () => $("#reset").click();
+$("#menuLoad").onclick = () => {
+  if (!state.running && !jobAbort) $("#loadProject").click();
+  closeMenu();
+};
+$("#youtubeUrl").oninput = () => {
+  const valid = Boolean(videoId($("#youtubeUrl").value));
+  $("#linkForm").classList.toggle("valid", valid);
+  $("#linkForm").classList.remove("invalid");
+  $("#youtubeUrl").removeAttribute("aria-invalid");
+  $("#linkFeedback").textContent = "";
+  $("#linkFeedback").classList.remove("error");
+};
+$("#landing").onpointermove = (e) => {
+  if (document.body.classList.contains("working")) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty(
+    "--pointer-x",
+    `${(e.clientX - r.left - r.width / 2) * 0.025}px`,
+  );
+  e.currentTarget.style.setProperty(
+    "--pointer-y",
+    `${(e.clientY - r.top - r.height / 2) * 0.025}px`,
+  );
+};
+function bridgeOrigin(value) {
+  const u = new URL(value);
+  if (
+    !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) ||
+    u.protocol !== "http:" ||
+    u.username ||
+    u.password
+  )
+    throw Error("로컬 연결 도구 주소를 확인해주세요.");
+  return u.origin;
+}
+function savedBridge() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem("madi-bridge"));
+    if (!value?.token) return null;
+    return { base: bridgeOrigin(value.base), token: String(value.token) };
+  } catch {
+    return null;
+  }
+}
+function rememberBridge(connection) {
+  try {
+    sessionStorage.setItem("madi-bridge", JSON.stringify(connection));
+  } catch {}
+}
+function pairFromLink() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has("connect")) return;
+  const token = p.get("connect"),
+    port = p.get("port") || "8767";
+  history.replaceState(null, "", location.pathname + location.search);
+  if (
+    !/^[\w-]{16,128}$/.test(token) ||
+    !/^\d{1,5}$/.test(port) ||
+    +port < 1 ||
+    +port > 65535
+  )
+    return;
+  rememberBridge({ base: `http://127.0.0.1:${port}`, token });
+  toast("자동 연결 준비 완료");
+}
+pairFromLink();
+window.addEventListener("hashchange", pairFromLink);
+$("#linkForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (state.running || jobAbort) return;
   const id = videoId($("#youtubeUrl").value);
-  if (!id) return toast("올바른 유튜브 영상 링크를 넣어주세요.");
+  if (!id) {
+    $("#linkForm").classList.add("invalid");
+    $("#youtubeUrl").setAttribute("aria-invalid", "true");
+    $("#linkFeedback").classList.add("error");
+    $("#linkFeedback").textContent = "유튜브 영상 링크를 넣어주세요.";
+    $("#youtubeUrl").focus();
+    return;
+  }
+  if (state.mode || state.captures.length) {
+    if (!resetProject()) return;
+    $("#youtubeUrl").value = `https://www.youtube.com/watch?v=${id}`;
+    $("#youtubeUrl").oninput();
+  }
+  showWorkspace();
+  $(".source-panel").style.display = "";
+  $('[data-tab="youtube"]').click();
   state.source = `https://www.youtube.com/watch?v=${id}`;
-  const p = $("#youtubePreview");
-  p.hidden = false;
-  p.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${id}" title="YouTube 영상 미리보기" allow="fullscreen; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe><a class="text-button" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${id}">유튜브를 새 탭에서 열기 ↗</a><p class="hint">이 미리보기 자체는 분석할 수 없습니다. 새 탭을 열고 ‘유튜브 탭 캡처’로 공유해주세요.</p>`;
+  $("#openSource").href = state.source;
+  $("#youtubePreview").hidden = false;
+  $("#youtubePreview").innerHTML =
+    `<iframe src="https://www.youtube-nocookie.com/embed/${id}" title="YouTube 영상" allow="fullscreen; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+  $("#connectionStatus").textContent = "영상을 열고 해당 탭을 연결하세요.";
+  const connection = savedBridge();
+  if (connection) await connectYoutube(connection);
 };
 $("#shareTab").onclick = async () => {
   if (!navigator.mediaDevices?.getDisplayMedia)
     return toast(
-      "탭 캡처는 데스크톱 Chrome 또는 Edge에서 사용해주세요. 영상 파일 분석은 계속 사용할 수 있습니다.",
+      "탭 연결은 데스크톱 Chrome·Edge에서 지원합니다. 메뉴에서 영상 파일을 선택할 수도 있어요.",
     );
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -786,7 +875,7 @@ $("#shareTab").onclick = async () => {
     $("#videoMeta").textContent = "탭 캡처 · 실시간";
     status(
       "유튜브 탭이 연결됐습니다",
-      "악보 영역 선택 → 자동 캡처 시작 → 유튜브 영상을 처음부터 재생하세요. 시간은 캡처 시작 기준입니다.",
+      "악보 영역을 잡고 캡처를 시작하세요. 영상은 처음부터 재생해주세요.",
     );
     stream.getVideoTracks()[0].onended = () => {
       state.cancel = true;
@@ -801,83 +890,116 @@ $("#shareTab").onclick = async () => {
     );
   }
 };
-$("#showCompanion").onclick = () => {
-  if (state.running) return;
+function showConnectionSettings() {
+  if (state.running || jobAbort) return;
+  closeMenu();
+  const saved = savedBridge();
   modal(
-    `<span class="eyebrow">YOUTUBE AUTO IMPORT</span><h2>링크를 자동으로 가져오기</h2><p>내 컴퓨터에서 연결 도구를 한 번 실행하면, 링크의 영상을 작업실로 바로 가져올 수 있습니다. 별도 서버에 영상을 올리지 않습니다.</p><ol><li><a href="https://github.com/seungyeoning/tab-sheet-studio/tree/main/companion" target="_blank" rel="noopener">연결 도구 설치 안내 ↗</a>를 따라 실행하세요.</li><li>터미널에 표시된 연결 코드를 아래에 넣으세요.</li><li>유튜브 링크를 입력하고 가져오기를 누르세요.</li></ol><label>유튜브 링크<input id="importUrl" type="url" placeholder="https://youtu.be/…"/></label><label>연결 도구 주소<input id="bridgeUrl" value="http://127.0.0.1:8767"/></label><label>연결 코드<input id="bridgeToken" type="password" autocomplete="off" placeholder="터미널에 표시되는 코드"/></label><button id="importVideo" class="button primary">영상 가져오기</button><p id="importStatus" role="status"></p>`,
+    `<div class="connection-modal"><h2>자동 연결</h2><p><a class="text-button" href="https://github.com/seungyeoning/tab-sheet-studio/tree/main/companion" target="_blank" rel="noopener">연결 도구 실행 ↗</a></p><p>도구가 보여주는 연결 링크를 열면 설정이 끝납니다.</p><details><summary>직접 연결 코드 입력</summary><label>주소<input id="bridgeUrl" value="http://127.0.0.1:8767"/></label><label>연결 코드<input id="bridgeToken" type="password" autocomplete="off"/></label></details><button id="importVideo" class="button primary">연결 저장</button><p id="importStatus" role="status"></p></div>`,
   );
-  $("#importUrl").value = $("#youtubeUrl").value;
-  $("#importVideo").onclick = importYoutube;
-};
-async function importYoutube() {
-  const id = videoId($("#importUrl").value);
-  if (!id) return toast("유튜브 링크를 확인해주세요.");
-  let base;
-  try {
-    const u = new URL($("#bridgeUrl").value);
-    if (
-      !["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) ||
-      u.protocol !== "http:"
-    )
-      throw Error();
-    base = u.origin;
-  } catch {
-    return toast(
-      "연결 도구는 http://127.0.0.1:8767 같은 로컬 주소를 사용합니다.",
-    );
+  if (saved) {
+    $("#bridgeUrl").value = saved.base;
+    $("#bridgeToken").value = saved.token;
   }
-  const token = $("#bridgeToken").value.trim();
-  if (!token) return toast("연결 코드를 넣어주세요.");
-  $("#importVideo").disabled = true;
-  const headers = { "Content-Type": "application/json", "X-Madi-Token": token };
-  jobAbort = new AbortController();
-  const msg = $("#importStatus");
+  $("#importVideo").onclick = async () => {
+    const msg = $("#importStatus");
+    try {
+      const connection = {
+        base: bridgeOrigin($("#bridgeUrl").value),
+        token: $("#bridgeToken").value.trim(),
+      };
+      if (!connection.token) {
+        $(".connection-modal details").open = true;
+        throw Error("연결 코드를 넣어주세요.");
+      }
+      $("#importVideo").disabled = true;
+      const res = await fetch(connection.base + "/health", {
+        headers: { "X-Madi-Token": connection.token },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok || (await res.json()).service !== "madi-companion")
+        throw Error("연결 코드와 도구 실행 상태를 확인해주세요.");
+      if (!msg.isConnected || !$("#modal").open) return;
+      rememberBridge(connection);
+      $("#modal").close();
+      toast("자동 연결 준비 완료");
+      if (videoId($("#youtubeUrl").value)) $("#linkForm").requestSubmit();
+    } catch (e) {
+      msg.textContent = e.message;
+      if ($("#importVideo")) $("#importVideo").disabled = false;
+    }
+  };
+}
+$("#showCompanion").onclick = showConnectionSettings;
+$("#menuCompanion").onclick = showConnectionSettings;
+async function connectYoutube(connection) {
+  const id = videoId($("#youtubeUrl").value);
+  if (!id) return;
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Madi-Token": connection.token,
+  };
+  const controller = new AbortController();
+  jobAbort = controller;
+  const timer = setTimeout(() => controller.abort(), 600000);
+  $("#linkForm").classList.add("busy");
+  $("#openYoutube").disabled = true;
+  $("#youtubeUrl").disabled = true;
+  $("#connectionActions").hidden = true;
+  const progress = (message) => ($("#connectionStatus").textContent = message);
   try {
-    msg.textContent = "연결 도구에 요청하고 있습니다…";
-    const response = await fetch(base + "/jobs", {
+    progress("영상을 가져오는 중…");
+    const response = await fetch(connection.base + "/jobs", {
       method: "POST",
       headers,
       body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${id}` }),
-      signal: jobAbort.signal,
+      signal: controller.signal,
     });
     const job = await response.json();
-    if (!response.ok)
-      throw new Error(job.error || "연결 코드 또는 요청을 확인해주세요.");
+    if (!response.ok) throw Error(job.error || "연결 코드를 확인해주세요.");
+    if (!/^[a-f0-9]{32}$/.test(job.id))
+      throw Error("연결 도구의 응답이 올바르지 않습니다.");
     let result;
-    const deadline = Date.now() + 600000;
-    while (Date.now() < deadline) {
-      await delay(1200);
-      const res = await fetch(base + "/jobs/" + job.id, {
+    while (!controller.signal.aborted) {
+      await delay(1100);
+      const res = await fetch(connection.base + "/jobs/" + job.id, {
         headers,
-        signal: jobAbort.signal,
+        signal: controller.signal,
       });
       if (!res.ok) throw Error("영상 상태를 확인하지 못했습니다.");
       result = await res.json();
-      msg.textContent = result.message || "영상을 준비하고 있습니다…";
-      if (result.status === "error") throw new Error(result.message);
+      progress(result.message || "영상을 준비하는 중…");
+      if (result.status === "error") throw Error(result.message);
       if (result.status === "ready") break;
     }
-    if (result?.status !== "ready")
-      throw new Error(
-        "가져오기 제한 시간을 넘었습니다. 영상 파일로 연결해보세요.",
-      );
-    msg.textContent = "준비된 영상을 브라우저로 가져오고 있습니다…";
-    const res = await fetch(base + "/media/" + job.id, {
+    controller.signal.throwIfAborted();
+    const res = await fetch(connection.base + "/media/" + job.id, {
       headers,
-      signal: jobAbort.signal,
+      signal: controller.signal,
     });
     if (!res.ok) throw Error("영상 파일을 받지 못했습니다.");
     const blob = await res.blob();
+    controller.signal.throwIfAborted();
     await loadVideo(blob, result.title || "YouTube 영상");
+    controller.signal.throwIfAborted();
     state.source = `https://www.youtube.com/watch?v=${id}`;
-    $("#modal").close();
-    toast("유튜브 영상을 가져왔습니다. 악보 영역을 확인해주세요.");
+    $("#autoCrop").click();
+    status("악보 영역을 확인해주세요", "맞으면 캡처를 시작하세요.");
+    $("#youtubePreview").replaceChildren();
+    $("#editor").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
-    if (msg.isConnected)
-      msg.textContent = `연결 실패: ${e.message}. 도구 실행 상태와 브라우저의 로컬 네트워크 접근 허용을 확인해주세요.`;
+    if (!controller.signal.aborted)
+      progress("자동 연결 실패. 도구를 실행하거나 영상 탭을 연결해주세요.");
+    else if (jobAbort === controller) progress("가져오기를 중지했습니다.");
   } finally {
-    if ($("#importVideo")) $("#importVideo").disabled = false;
-    jobAbort = null;
+    clearTimeout(timer);
+    if (jobAbort === controller) jobAbort = null;
+    if (!jobAbort) {
+      $("#linkForm").classList.remove("busy");
+      $("#openYoutube").disabled = false;
+      $("#youtubeUrl").disabled = false;
+      $("#connectionActions").hidden = false;
+    }
   }
 }
 function outputOptions() {
@@ -951,7 +1073,7 @@ $("#previewPDF").onclick = async () => {
     toast("미리보기 생성 실패: " + e.message);
   } finally {
     button.disabled = !state.captures.length;
-    button.textContent = "악보 모양 미리보기";
+    button.textContent = "미리보기";
   }
 };
 $("#pdf").onclick = () => outputTask("pdf");
@@ -1206,19 +1328,22 @@ $("#demo").onclick = async () => {
   enableSource();
   renderCaptures();
   $("#videoMeta").textContent = "직접 제작한 샘플 · 4개 악보";
-  status(
-    "샘플 프로젝트를 열었습니다",
-    "캡처 편집과 PDF·ZIP 다운로드를 바로 시험해보세요.",
-  );
+  status("샘플 프로젝트를 열었습니다", "캡처를 확인하고 PDF로 저장하세요.");
   $("#workspace").scrollIntoView({ behavior: "smooth" });
 };
-$("#reset").onclick = () => {
-  if (state.running) return;
+function resetProject() {
+  if (state.running) return false;
   if (
     state.captures.length &&
     !confirm("현재 작업을 비울까요? 필요한 작업은 먼저 저장해주세요.")
   )
-    return;
+    return false;
+  jobAbort?.abort();
+  jobAbort = null;
+  $("#linkForm").classList.remove("busy");
+  $("#openYoutube").disabled = false;
+  $("#youtubeUrl").disabled = false;
+  $("#connectionActions").hidden = false;
   cleanupSource();
   state.captures.forEach(releaseCapture);
   state.deleted.forEach((a) => releaseCapture(a.c));
@@ -1239,6 +1364,14 @@ $("#reset").onclick = () => {
   $("#showTime").checked = false;
   $("#showSource").checked = false;
   $("#youtubePreview").hidden = true;
+  $("#youtubePreview").replaceChildren();
+  $("#youtubeUrl").value = "";
+  $("#youtubeUrl").oninput();
+  $("#workspace").hidden = true;
+  $(".source-panel").style.display = "";
+  document.body.classList.remove("working", "has-source");
+  $("#scoreOptions").open = false;
+  $("#detectionSettings").open = false;
   $("#undoDelete").hidden = true;
   $("#progressFill").style.width = "0%";
   canvas.width = 1280;
@@ -1247,15 +1380,17 @@ $("#reset").onclick = () => {
   drawPlaceholder();
   enableSource();
   renderCaptures();
-  status(
-    "새 프로젝트를 시작합니다",
-    "영상 링크, 파일 또는 기존 캡처를 가져오세요.",
+  status("영역을 확인해주세요", "");
+  $("#youtubeUrl").focus();
+  return true;
+}
+$("#reset").onclick = resetProject;
+$("#aboutAlgorithm").onclick = () => {
+  closeMenu();
+  modal(
+    `<h2>영상 → 캡처 → 악보</h2><p>바뀐 악보를 모으고, 순서대로 PDF로 만듭니다.</p><a href="https://github.com/seungyeoning/tab-sheet-studio/blob/main/docs/ALGORITHM.md" target="_blank" rel="noopener" class="text-button">자세한 작동 방식 ↗</a>`,
   );
 };
-$("#aboutAlgorithm").onclick = () =>
-  modal(
-    `<span class="eyebrow">HOW MADI WORKS</span><h2>변화는 찾고, 흔들림은 거르고.</h2><ol class="algorithm-list"><li><strong>악보 영역만 살펴보기</strong><p>지정한 영역을 작은 흑백 지문으로 만듭니다. 연주자의 움직임은 비교에서 제외합니다.</p></li><li><strong>재생선과 밝기 변화 걸러내기</strong><p>가장 많이 변한 좁은 세로 영역을 제외하고 숫자·리듬의 변화를 비교합니다. 배경 대비를 이용해 어두워지는 전환도 구분합니다.</p></li><li><strong>전환이 끝난 뒤 저장</strong><p>연속된 프레임이 안정될 때 한 장을 저장합니다. 같은 화면은 건너뛰고, 나중에 다시 나온 반복 구간은 남깁니다.</p></li><li><strong>원본과 편집본 따로 보존</strong><p>전체 화면 원본은 유지합니다. 파일 분석에서는 같은 악보의 세 프레임으로 재생선을 줄이고, 악보 영역을 흰 종이로 정리합니다.</p></li></ol><p class="hint">시각적 변화 감지 방식입니다. 숫자를 OCR로 읽거나 음표를 새로 채보하지 않습니다. 매우 작은 변화와 빠른 페이지는 검토가 필요합니다.</p><a href="https://github.com/seungyeoning/tab-sheet-studio/blob/main/docs/ALGORITHM.md" target="_blank" rel="noopener" class="button">알고리즘 문서 ↗</a>`,
-  );
 window.addEventListener("beforeunload", (e) => {
   if (state.running || state.projectDirty) {
     e.preventDefault();

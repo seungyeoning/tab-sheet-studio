@@ -13,6 +13,7 @@ const path = require("path");
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://127.0.0.1:5173/", { waitUntil: "networkidle" });
   await page.screenshot({ path: "qa/desktop-initial.png", fullPage: true });
+  await page.locator("#menuToggle").click();
   await page.locator("#demo").click();
   await page.locator(".capture-card").nth(3).waitFor();
   await page.screenshot({ path: "qa/desktop-demo.png", fullPage: true });

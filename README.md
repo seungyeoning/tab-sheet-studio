@@ -4,6 +4,8 @@
 
 **사이트:** https://seungyeoning.github.io/tab-sheet-studio/
 
+첫 화면에서 유튜브 링크를 붙여넣고 Enter를 누른다. 연결 도구가 설정돼 있으면 영상을 바로 가져오며, 없으면 해당 유튜브 탭을 연결한다. 영상이 준비되면 악보 영역과 캡처 버튼이 나타나고, 캡처가 생긴 뒤 PDF 편집이 열린다. 파일·이미지·저장한 작업·샘플은 오른쪽 위 메뉴에 있다.
+
 ## 할 수 있는 일
 
 - 유튜브 링크 미리보기 + 선택한 탭 실시간 캡처
@@ -30,6 +32,8 @@ npm run build
 브라우저 테스트는 Chrome이 설치된 환경에서 개발 서버 실행 후 `node tests/browser-smoke.cjs`로 실행한다. 연결 도구의 접근 제어 테스트는 `python3 tests/companion_test.py`.
 
 출력 양식·미리보기·작업 복원·모바일 검사는 `node tests/browser-layout.cjs`로 실행한다. 별도 보관한 악보단 이미지로 검증하려면 `MADI_PANEL_DIR`에 해당 폴더를 지정한다. 참조 PDF와 곡의 캡처는 저장소에 포함하지 않는다.
+
+진입 화면, 링크 유효성, 연결 실패와 취소, 390px 화면은 `node tests/browser-entry.cjs`로 검사한다. `MADI_URL`을 지정하면 배포 주소에서도 같은 진입 흐름을 검사한다. 연결 오류·취소 응답은 테스트에서 모의한다.
 
 [알고리즘과 한계](docs/ALGORITHM.md) · [연결 도구](companion/README.md)
 

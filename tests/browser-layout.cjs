@@ -20,8 +20,10 @@ const path = require("node:path");
   assert.equal(await page.locator("#scoreStyle").inputValue(), "classic");
   assert.equal(await page.locator("#rowsPerPage").inputValue(), "auto");
   assert.equal(await page.locator("#showTime").isChecked(), false);
+  await page.locator("#menuToggle").click();
   await page.locator("#demo").click();
   await page.locator(".capture-card").nth(3).waitFor();
+  await page.locator("#scoreOptions").evaluate((el) => (el.open = true));
   await page.locator("#scoreTitle").fill("연습곡");
   await page.locator("#scoreSubtitle").fill("표준 튜닝 · 기타 연습");
   await page.locator("#scoreArtist").fill("Guitar");
@@ -50,6 +52,7 @@ const path = require("node:path");
   await page.locator("#reset").click();
   await page.locator("#loadProject").setInputFiles("qa/classic.madi.json");
   await page.locator(".capture-card").nth(3).waitFor();
+  await page.locator("#scoreOptions").evaluate((el) => (el.open = true));
   assert.equal(await page.locator("#scoreStyle").inputValue(), "classic");
   assert.equal(await page.locator("#rowsPerPage").inputValue(), "auto");
   assert.equal(
@@ -105,7 +108,8 @@ const path = require("node:path");
     imported.setDefaultTimeout(60000);
     imported.on("pageerror", (e) => errors.push(e.message));
     await imported.goto(process.env.MADI_URL || "http://127.0.0.1:5173/");
-    await imported.locator('[data-tab="images"]').click();
+    await imported.locator("#menuToggle").click();
+    await imported.locator('[data-open="images"]').click();
     const files = fs
       .readdirSync(process.env.MADI_PANEL_DIR)
       .filter((f) => f.endsWith(".png"))
