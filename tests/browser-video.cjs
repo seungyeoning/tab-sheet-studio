@@ -1,78 +1,96 @@
 const { chromium } = require("@playwright/test");
 const fs = require("fs");
+const assert = require("node:assert/strict");
+const { PDFDocument } = require("pdf-lib");
 (async () => {
+  fs.mkdirSync("qa", { recursive: true });
   const browser = await chromium.launch({ headless: true, channel: "chrome" });
-  const context = await browser.newContext({
+  const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
     acceptDownloads: true,
   });
-  const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("http://127.0.0.1:5173/");
-  await page.locator("#menuToggle").click();
-  await page.locator('[data-open="file"]').click();
-  await page
-    .locator("#videoFile")
-    .setInputFiles(
-      process.env.MADI_SOURCE || "../work/AT9fh9a1Gj0/source.webm",
+  const paired = !!process.env.MADI_TEST_PAIR;
+  const url = process.env.MADI_URL || "http://127.0.0.1:4173/";
+  const tag = paired ? "auto-link" : "auto-file";
+  if (paired) {
+    const { token, port } = JSON.parse(
+      fs.readFileSync(process.env.MADI_TEST_PAIR),
     );
-  await page.locator("#analyze").waitFor({ state: "visible" });
+    await page.goto(url + "#connect=" + token + "&port=" + port);
+    await page.locator("#youtubeUrl").focus();
+    await page.keyboard.insertText(
+      "https://youtu.be/AT9fh9a1Gj0?list=RDIMxpxSaRj7Y",
+    );
+  } else {
+    await page.goto(url);
+    await page.locator("#menuToggle").click();
+    await page.locator("[data-open=file]").click();
+    await page
+      .locator("#videoFile")
+      .setInputFiles(
+        process.env.MADI_SOURCE || "../work/AT9fh9a1Gj0/source.webm",
+      );
+  }
   await page.waitForFunction(
-    () => !document.querySelector("#analyze").disabled,
+    () => document.body.classList.contains("processing"),
+    null,
+    { timeout: 120000 },
   );
-  await page.locator(".crop-details summary").click();
-  await page.locator("#crop-h").fill("28.7");
-  await page.locator("#crop-h").dispatchEvent("change");
-
-  await page.locator("#analyze").click();
-  const progress = setInterval(async () => {
+  console.log("Automatic processing started");
+  await page.waitForFunction(
+    () => document.querySelector("#captureBadge").textContent !== "0",
+    null,
+    { timeout: 30000 },
+  );
+  await page.screenshot({ path: "qa/" + tag + "-progress.png" });
+  const log = setInterval(async () => {
     try {
       console.log(
         await page.locator("#statusTitle").textContent(),
-        await page.locator("#sampleCount").textContent(),
+        await page.locator("#countSummary").textContent(),
+        await page.locator("#currentTime").textContent(),
       );
-      await page.screenshot({ path: "qa/real-progress.png" });
     } catch {}
-  }, 15000);
-  try {
-    await page.waitForFunction(
-      () =>
-        /개의 악보 화면을 모았습니다|분석이 중단됐습니다/.test(
-          document.querySelector("#statusTitle").textContent,
-        ),
-      null,
-      { timeout: 600000 },
-    );
-  } finally {
-    clearInterval(progress);
-  }
-  if ((await page.locator("#statusTitle").textContent()).includes("중단"))
-    throw Error(await page.locator("#statusText").textContent());
-  const count = await page.locator(".capture-card").count();
-  await page.locator("#scoreTitle").fill("좋지 아니한가 · 웹 분석 검증");
-  await page.screenshot({ path: "qa/real-video.png", fullPage: true });
-  const download = page.waitForEvent("download");
-  await page.locator("#pdf").click();
-  await (await download).saveAs("qa/real-video.pdf");
-  const times = await page.locator(".capture-card-top>span").allTextContents();
-  fs.writeFileSync(
-    "qa/browser-real-video.json",
-    JSON.stringify(
-      {
-        captures: count,
-        times,
-        errors,
-        status: await page.locator("#statusTitle").textContent(),
-      },
-      null,
-      2,
-    ),
+  }, 20000);
+  await page.waitForFunction(
+    () => !document.body.classList.contains("processing"),
+    null,
+    { timeout: 600000 },
   );
+  clearInterval(log);
+  console.log(
+    await page.locator("#statusTitle").textContent(),
+    await page.locator("#statusText").textContent(),
+  );
+  await page.locator("#pdfPreviewFrame").waitFor({ timeout: 10000 });
+  const times = await page.locator(".capture-card-top>span").allTextContents();
+  const wait = page.waitForEvent("download");
+  await page.locator("#saveResult").click();
+  const output = "qa/" + tag + ".pdf";
+  await (await wait).saveAs(output);
+  const pdf = await PDFDocument.load(fs.readFileSync(output));
+  const report = {
+    count: times.length,
+    title: pdf.getTitle(),
+    pages: pdf.getPageCount(),
+    crop: await Promise.all(
+      ["y", "h"].map((k) => page.locator("#crop-" + k).inputValue()),
+    ),
+    times,
+    errors,
+  };
+  console.log(report);
+  fs.writeFileSync("qa/" + tag + ".json", JSON.stringify(report, null, 2));
+  assert.equal(times.length, 26);
+  assert.ok(
+    +report.crop[1] >= 28 && +report.crop[1] <= 29.1,
+    "Rhythm flags and the performance boundary must stay intact",
+  );
+  assert.ok(pdf.getPageCount() >= 4);
+  assert.deepEqual(errors, []);
   await browser.close();
-  if (errors.length || count !== 26)
-    throw Error(`Expected 26, found ${count}; errors ${errors}`);
-  console.log("PASS real video: 26 captures, PDF saved");
 })().catch((e) => {
   console.error(e);
   process.exit(1);

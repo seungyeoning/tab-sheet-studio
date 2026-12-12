@@ -12,6 +12,8 @@ export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export function videoId(value) {
   try {
     const u = new URL(value);
+    if (!["http:", "https:"].includes(u.protocol) || u.username || u.password)
+      return null;
     const h = u.hostname.toLowerCase().replace(/^www\./, "");
     let id;
     if (h === "youtu.be") id = u.pathname.split("/")[1];
@@ -53,11 +55,14 @@ export function fingerprint(rgba, width, height) {
   for (let i = 0; i < gray.length; i++) {
     const v = Math.abs(gray[i] - bg);
     energy += v;
+    gray[i] = v;
     pixels[i] = v > Math.max(22, peak * 0.32) ? 255 : 0;
     if (pixels[i]) ink++;
   }
   return {
     pixels,
+    contrast: gray,
+    contrastFloor: Math.min(40, Math.max(10, peak * 0.25)),
     width,
     height,
     ink: ink / gray.length,
@@ -65,16 +70,24 @@ export function fingerprint(rgba, width, height) {
     background: bg,
   };
 }
-export function distance(a, b, ignoreColumns = 0.025) {
+export function distance(a, b, ignoreColumns = 0.025, skipTop = 0) {
   if (!a || !b || a.width !== b.width || a.height !== b.height) return 1;
   const cols = new Uint32Array(a.width);
-  for (let i = 0; i < a.pixels.length; i++)
-    if (a.pixels[i] !== b.pixels[i]) cols[i % a.width]++;
+  const minChange = Math.max(a.contrastFloor, b.contrastFloor);
+  // Thin staff lines may cross the binary threshold together after a
+  // quality change. Count only edges with a real change in contrast.
+  const firstRow = Math.floor(a.height * skipTop);
+  for (let i = firstRow * a.width; i < a.pixels.length; i++)
+    if (
+      a.pixels[i] !== b.pixels[i] &&
+      Math.abs(a.contrast[i] - b.contrast[i]) >= minChange
+    )
+      cols[i % a.width]++;
   const sorted = Array.from(cols).sort((x, y) => x - y),
     trim = Math.floor(a.width * ignoreColumns);
   return (
     sorted.slice(0, a.width - trim).reduce((s, v) => s + v, 0) /
-    (a.width * a.height)
+    (a.width * (a.height - firstRow))
   );
 }
 export class ChangeDetector {

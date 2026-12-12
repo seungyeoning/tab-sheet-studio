@@ -1,7 +1,7 @@
 import { normaliseCrop } from "./detector.js";
 
 // Find long horizontal lines, then trim to the flat score background around them.
-export function suggestScoreRegion(data, width, height) {
+export function regionCandidate(data, width, height) {
   const edges = new Float32Array(height),
     flat = new Uint8Array(height);
   const start = Math.round(width * 0.025),
@@ -26,7 +26,11 @@ export function suggestScoreRegion(data, width, height) {
       if (Math.abs(g - neighbour) > 16) count++;
     }
     edges[y] = count / (end - start);
-    flat[y] = Math.max(...histogram) / (end - start) > 0.74 ? 1 : 0;
+    // Compression splits a uniform background across adjacent luma bins.
+    let background = 0;
+    for (let i = 1; i < histogram.length; i++)
+      background = Math.max(background, histogram[i - 1] + histogram[i]);
+    flat[y] = background / (end - start) > 0.62 ? 1 : 0;
   }
   const band = Math.max(35, Math.round(height * 0.26));
   let bestY = 0,
@@ -49,7 +53,7 @@ export function suggestScoreRegion(data, width, height) {
   for (let y = bestY; y < bestY + band; y++)
     if (edges[y] >= threshold) strong.push(y);
   if (strong.length >= 4) {
-    const tolerance = Math.max(3, Math.round(height * 0.009));
+    const tolerance = Math.max(5, Math.round(height * 0.014));
     function boundary(from, direction) {
       let bad = 0;
       for (let y = from; y >= 2 && y < height - 2; y += direction) {
@@ -61,18 +65,49 @@ export function suggestScoreRegion(data, width, height) {
     const top = boundary(strong[0], -1),
       bottom = boundary(strong.at(-1), 1);
     if (bottom - top >= height * 0.12 && bottom - top <= height * 0.65) {
-      return normaliseCrop({
-        x: 0,
-        y: Math.max(0, top - 2) / height,
-        w: 1,
-        h: (bottom - top + 4) / height,
-      });
+      // Stop at the plate itself. Including performance pixels here causes
+      // a moving hand to look like a new score even when the TAB is unchanged.
+      const start = top === 0 ? 0 : top + 1;
+      return {
+        crop: normaliseCrop({
+          x: 0,
+          y: start / height,
+          w: 1,
+          h: (bottom - start - (bottom < height ? 1 : 0)) / height,
+        }),
+        confidence: 1,
+      };
     }
   }
-  return normaliseCrop({
-    x: 0,
-    y: Math.max(0, bestY - height * 0.045) / height,
-    w: 1,
-    h: (band + height * 0.13) / height,
-  });
+  return {
+    confidence: strong.length >= 4 ? 0.45 : 0,
+    crop: normaliseCrop({
+      x: 0,
+      y: Math.max(0, bestY - height * 0.045) / height,
+      w: 1,
+      h: (band + height * 0.13) / height,
+    }),
+  };
+}
+
+export function suggestScoreRegion(data, width, height) {
+  return regionCandidate(data, width, height).crop;
+}
+
+// A title card or a fade can hide the score in an individual frame.
+export function consensusRegion(samples) {
+  const score = ({ crop, confidence }) =>
+    confidence +
+    samples.reduce(
+      (sum, other) =>
+        sum +
+        (Math.abs(other.crop.y - crop.y) < 0.04 &&
+        Math.abs(other.crop.h - crop.h) < 0.04
+          ? other.confidence
+          : 0),
+      0,
+    );
+  return samples.reduce((best, next) =>
+    score(next) > score(best) ? next : best,
+  ).crop;
 }

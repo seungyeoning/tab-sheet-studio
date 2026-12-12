@@ -10,7 +10,10 @@ import {
   safeName,
   timecode,
 } from "../src/detector.js";
-function frame(n = 0, { cursor = -1, brightness = 1, blank = false } = {}) {
+function frame(
+  n = 0,
+  { cursor = -1, brightness = 1, blank = false, staff = 75 } = {},
+) {
   const w = 320,
     h = 80,
     d = new Uint8ClampedArray(w * h * 4);
@@ -18,7 +21,7 @@ function frame(n = 0, { cursor = -1, brightness = 1, blank = false } = {}) {
     for (let x = 0; x < w; x++) {
       let v = 15;
       if (!blank) {
-        if ([15, 25, 35, 45, 55, 65].includes(y)) v = 75;
+        if ([15, 25, 35, 45, 55, 65].includes(y)) v = staff;
         if (x > 30 + n * 30 && x < 45 + n * 30 && y > 20 && y < 42) v = 230;
         if (x > 140 + n * 14 && x < 153 + n * 14 && y > 40 && y < 63) v = 230;
         if (Math.abs(x - cursor) < 2) v = Math.max(v, 85);
@@ -40,6 +43,8 @@ test("accepts only genuine YouTube video IDs and hosts", () => {
     null,
   );
   assert.equal(videoId("javascript:alert(1)"), null);
+  assert.equal(videoId("ftp://youtu.be/AT9fh9a1Gj0"), null);
+  assert.equal(videoId("https://other@youtu.be/AT9fh9a1Gj0"), null);
 });
 test("ignores moving cursor while detecting changed notation", () => {
   assert.equal(
@@ -86,4 +91,12 @@ test("crop remains within source boundaries and file names are safe", () => {
   });
   assert.equal(timecode(62.123), "01:02.123");
   assert.equal(safeName("../a:b"), ".._a_b");
+});
+
+test("small staff contrast changes across the cutoff do not duplicate a system", () => {
+  const a = frame(0, { staff: 80 }),
+    b = frame(0, { staff: 88 });
+  assert.notDeepEqual(a.pixels, b.pixels);
+  assert.equal(distance(a, b), 0);
+  assert.ok(distance(a, frame(1, { staff: 88 })) > 0.008);
 });

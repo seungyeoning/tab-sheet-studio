@@ -117,12 +117,27 @@ def make_handler():
     return Handler
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--port',type=int,default=8767);args=parser.parse_args()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=8767)
+    parser.add_argument('--open', action='store_true', help='Open the paired studio in the default browser')
+    args = parser.parse_args()
     CACHE.mkdir(parents=True,exist_ok=True)
     for item in CACHE.iterdir():
         if item.is_dir() and time.time()-item.stat().st_mtime>86400:shutil.rmtree(item,ignore_errors=True)
     server=ThreadingHTTPServer(('127.0.0.1',args.port),make_handler())
-    print(f'\n마디 연결 도구\n주소: http://127.0.0.1:{args.port}\n연결 코드: {TOKEN}\n\n연결 링크: https://seungyeoning.github.io/tab-sheet-studio/#connect={TOKEN}&port={args.port}\n위 링크를 한 번 열고 유튜브 주소를 입력하세요.\n종료: Ctrl+C\n',flush=True)
+    link = f'https://seungyeoning.github.io/tab-sheet-studio/#connect={TOKEN}&port={server.server_port}'
+    opened = False
+    if args.open:
+        import webbrowser
+        try:
+            opened = webbrowser.open(link)
+        except (OSError, webbrowser.Error):
+            pass
+    if opened:
+        print('마디에서 유튜브 링크를 붙여넣으세요. 이 창은 열어두세요.', flush=True)
+    else:
+        print(f'마디 연결 링크\n{link}\n브라우저에서 위 링크를 여세요.', flush=True)
+    print('종료하려면 Ctrl+C를 누르세요.', flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
     finally:server.server_close();POOL.shutdown(wait=False,cancel_futures=True)

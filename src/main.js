@@ -1,9 +1,11 @@
+import { canSharePlayer, requestVideoTab, startPlayer } from "./tab-player.js";
 import "./style.css";
 import "./entry.css";
 import { renderApp } from "./view.js";
-import { suggestScoreRegion } from "./region.js";
+import { regionCandidate, consensusRegion } from "./region.js";
 import {
   ChangeDetector,
+  distance,
   fingerprint,
   DEFAULTS,
   clamp,
@@ -45,6 +47,7 @@ const state = {
   mode: null,
   blobURL: null,
   stream: null,
+  player: null,
   crop: { x: 0, y: 0, w: 1, h: 0.29 },
   captures: [],
   deleted: [],
@@ -81,7 +84,6 @@ function modal(html) {
   $("#modal").showModal();
 }
 $("#closeModal").onclick = () => {
-  jobAbort?.abort();
   $("#modal").close();
 };
 $("#modal").onclick = (e) => {
@@ -130,7 +132,7 @@ function drawVideo() {
 }
 function animate() {
   drawVideo();
-  if (!state.video.paused || state.mode === "live")
+  if (!state.video.paused && !state.running)
     raf = requestAnimationFrame(animate);
 }
 function enableSource() {
@@ -142,18 +144,26 @@ function enableSource() {
   $("#stageEmpty").hidden = yes;
   $("#cropBox").hidden = !yes;
   $("#analyze").disabled = !yes || state.mode === "images";
+  $("#analyze").hidden = state.running || state.mode !== "file";
   $("#captureNow").disabled = !yes;
   $("#previewPlay").disabled = !yes || state.mode === "images";
   $("#seek").disabled = !yes || state.mode !== "file";
   $("#step2").classList.toggle("active", yes);
   updateCrop();
 }
-function cleanupSource() {
-  state.video.pause();
-  cancelAnimationFrame(raf);
+function releaseSharing() {
+  state.player?.close();
+  state.player = null;
   state.stream?.getTracks().forEach((t) => t.stop());
   state.stream = null;
   state.video.srcObject = null;
+  document.body.classList.remove("playing-tab");
+}
+function cleanupSource() {
+  state.video.pause();
+  cancelAnimationFrame(raf);
+  drag = null;
+  releaseSharing();
   if (state.blobURL) URL.revokeObjectURL(state.blobURL);
   state.blobURL = null;
   state.video.removeAttribute("src");
@@ -194,49 +204,117 @@ async function seekTo(t) {
   v.currentTime = t;
   await wait;
 }
-async function loadVideo(file, title) {
-  if (state.running) return toast("현재 작업을 먼저 중지해주세요.");
+async function loadVideo(file, title, signal) {
+  signal.throwIfAborted();
   cleanupSource();
-  state.mode = "file";
-  state.source = title || file.name || "영상 파일";
   state.blobURL = URL.createObjectURL(file);
   const ready = once(state.video, "loadeddata");
   state.video.src = state.blobURL;
   await ready;
-  if (!Number.isFinite(state.video.duration) || state.video.duration <= 0)
-    throw new Error("길이를 확인할 수 없는 영상입니다.");
-  $("#seek").max = state.video.duration;
-  await seekTo(Math.min(2, state.video.duration * 0.15));
-  drawVideo();
+  signal.throwIfAborted();
+  const duration = state.video.duration;
+  if (!Number.isFinite(duration) || duration <= 0)
+    throw Error("영상 길이를 확인할 수 없습니다.");
+  $("#seek").max = duration;
+  $("#linkFeedback").textContent = "악보 영역을 찾는 중…";
+  const samples = [];
+  for (const time of [
+    Math.min(2, duration * 0.15),
+    duration * 0.33,
+    duration * 0.65,
+  ]) {
+    await seekTo(time);
+    signal.throwIfAborted();
+    drawVideo();
+    samples.push(measureRegion());
+  }
+  state.crop = consensusRegion(samples);
+  state.mode = "file";
+  state.source = title ? state.source : file.name || "영상 파일";
+  $("#videoMeta").textContent = timecode(duration).slice(0, 5);
+  $("#scoreTitle").value =
+    title || state.source.replace(/\.(mp4|m4v|webm|mov|ogv|ogg)$/i, "");
   enableSource();
-  $("#videoMeta").textContent =
-    `${state.video.videoWidth} × ${state.video.videoHeight} · ${timecode(state.video.duration)}`;
-  if (!$("#scoreTitle").value)
-    $("#scoreTitle").value =
-      title || state.source.replace(/\.(mp4|m4v|webm|mov|ogv|ogg)$/i, "");
-  status("악보 영역을 선택하세요", "드래그해서 한 줄을 담으세요.");
+}
+function lockImport(controller) {
+  clearTimeout(linkTimer);
+  jobAbort = controller;
+  $("#linkForm").classList.add("busy");
+  $("#connectionActions").hidden = true;
+  $("#openYoutube").disabled = true;
+  $("#youtubeUrl").disabled = true;
+  for (const el of $$(
+    "[data-tab], #demo, #imageFiles, #videoFile, #loadProject, #menuLoad, [data-open]",
+  ))
+    el.disabled = true;
+}
+function unlockImport(controller) {
+  if (jobAbort !== controller) return;
+  jobAbort = null;
+  $("#linkForm").classList.remove("busy");
+  $("#connectionActions").hidden = false;
+  $("#linkFeedback").textContent = "";
+  for (const el of $$(
+    "[data-tab], #demo, #imageFiles, #videoFile, #loadProject, #menuLoad, [data-open], #openYoutube, #youtubeUrl",
+  ))
+    el.disabled = false;
 }
 async function handleVideo(file) {
-  if (!file) return;
+  if (!file || jobAbort || state.running) return;
+  if ((state.mode || state.captures.length) && !resetProject()) return;
+  showWorkspace();
+  $('[data-tab="file"]').click();
+  const controller = new AbortController();
+  lockImport(controller);
+  $("#linkFeedback").textContent = "영상을 여는 중…";
   try {
-    await loadVideo(file);
+    await loadVideo(file, "", controller.signal);
+    controller.signal.throwIfAborted();
   } catch (e) {
-    toast(e.message);
-    status("영상을 열지 못했습니다", e.message);
+    if (!controller.signal.aborted) {
+      cleanupSource();
+      state.mode = null;
+      enableSource();
+      toast(e.message);
+    }
+    return;
+  } finally {
+    unlockImport(controller);
   }
+  await analyze();
 }
-$("#videoFile").onchange = (e) => handleVideo(e.target.files[0]);
-$("#dropzone").ondragover = (e) => {
-  e.preventDefault();
-  e.currentTarget.classList.add("dragging");
+$("#videoFile").onchange = (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  handleVideo(file);
 };
-$("#dropzone").ondragleave = (e) =>
-  e.currentTarget.classList.remove("dragging");
-$("#dropzone").ondrop = (e) => {
+function fileDrop(e) {
+  return e.dataTransfer?.types.includes("Files");
+}
+document.addEventListener("dragover", (e) => {
+  if (!fileDrop(e)) return;
   e.preventDefault();
-  e.currentTarget.classList.remove("dragging");
-  handleVideo(e.dataTransfer.files[0]);
-};
+  if (!jobAbort && !state.running)
+    document.body.classList.add("dragging-video");
+});
+document.addEventListener("dragleave", (e) => {
+  if (!e.relatedTarget) document.body.classList.remove("dragging-video");
+});
+document.addEventListener("drop", (e) => {
+  if (!fileDrop(e)) return;
+  e.preventDefault();
+  document.body.classList.remove("dragging-video");
+  const file = e.dataTransfer.files[0];
+  if (
+    !file ||
+    !(
+      file.type.startsWith("video/") ||
+      /\.(mp4|m4v|webm|mov|ogv|ogg)$/i.test(file.name)
+    )
+  )
+    return toast("영상 파일을 넣어주세요.");
+  handleVideo(file);
+});
 $$("[data-tab]").forEach(
   (b) =>
     (b.onclick = () => {
@@ -306,15 +384,17 @@ $("#stage").onpointermove = (e) => {
   updateCrop();
 };
 $("#stage").onpointerup = () => (drag = null);
-$("#autoCrop").onclick = () => {
-  if (!state.mode || state.running)
-    return toast("먼저 영상이나 샘플을 연결해주세요.");
+function measureRegion() {
   const w = 640,
     h = Math.round((canvas.height * w) / canvas.width);
   scratch.width = w;
   scratch.height = h;
   sctx.drawImage(canvas, 0, 0, w, h);
-  state.crop = suggestScoreRegion(sctx.getImageData(0, 0, w, h).data, w, h);
+  return regionCandidate(sctx.getImageData(0, 0, w, h).data, w, h);
+}
+$("#autoCrop").onclick = () => {
+  if (!state.mode || state.running) return;
+  state.crop = measureRegion().crop;
   updateCrop();
   toast("악보 전체가 들어오는지 확인해주세요.");
 };
@@ -396,12 +476,14 @@ async function makeCapture(time, { manual = false, cleaned = null } = {}) {
   };
   state.captures.push(item);
   state.projectDirty = true;
-  renderCaptures();
+  if (state.running) updateStats();
+  else renderCaptures();
   return item;
 }
 function updateStats() {
-  $("#capturesSection").hidden = !state.captures.length;
-  $("#exportPanel").hidden = !state.captures.length;
+  $("#capturesSection").hidden =
+    state.running || (!state.captures.length && !state.deleted.length);
+  $("#exportPanel").hidden = !state.captures.length || state.running;
   const n = state.captures.length;
   $("#captureBadge").textContent = n;
   $("#countSummary").textContent = `${n}장 캡처`;
@@ -412,7 +494,7 @@ function updateStats() {
   $("#previewPDF").disabled = !n || state.running;
   $("#zip").disabled = !n || state.running;
   $("#saveProject").disabled = !n || state.running;
-  $("#step3").classList.toggle("active", n > 0);
+  $("#step3").classList.toggle("active", n > 0 && !state.running);
 }
 function releaseCapture(c) {
   for (const u of [c.fullURL, c.rawURL, c.cleanURL]) URL.revokeObjectURL(u);
@@ -552,6 +634,10 @@ function detectorOptions() {
 }
 function busy(on) {
   state.running = on;
+  document.body.classList.toggle("processing", on);
+  $("#menuToggle").disabled = on;
+  $("#analyze").textContent = "다시 캡처";
+  $("#stop").textContent = state.mode === "live" ? "여기까지 저장" : "중지";
   if (!on && state.mode === "file") $("#seek").value = state.video.currentTime;
   $("#analyze").hidden = on;
   $("#stop").hidden = !on;
@@ -604,15 +690,16 @@ async function analyze() {
   state.cancel = false;
   renderCaptures();
   busy(true);
+  cancelAnimationFrame(raf);
   state.video.pause();
+  $("#progressFill").style.width = "0%";
+  $(".progress-panel").scrollIntoView({ block: "nearest" });
+  let finished = false;
   const detector = new ChangeDetector(detectorOptions()),
     step = +$("#sampleRate").value;
   const events = [];
   try {
-    status(
-      "악보가 바뀌는 순간을 찾고 있어요",
-      "전환이 끝나 숫자가 안정된 화면만 저장합니다.",
-    );
+    status("자동 캡처 중", "");
     if (state.mode === "file") {
       const duration = state.video.duration;
       await seekTo(0);
@@ -646,13 +733,9 @@ async function analyze() {
       state.video.pause();
       state.video.playbackRate = 1;
       if (!state.cancel && events.length) {
-        status(
-          "재생선을 정리하고 있어요",
-          "같은 악보의 여러 프레임을 대조합니다.",
-        );
+        status("악보 정리 중", "");
         for (let i = 0; i < events.length && !state.cancel; i++) {
-          $("#statusText").textContent =
-            `같은 악보의 여러 프레임을 대조합니다. ${i + 1} / ${events.length}`;
+          $("#statusText").textContent = `${i + 1} / ${events.length}`;
           $("#progressFill").style.width = `${80 + (20 * i) / events.length}%`;
           const c = state.captures[i],
             end = (events[i + 1]?.start || duration) - step;
@@ -668,39 +751,141 @@ async function analyze() {
       }
     } else if (state.mode === "live") {
       await state.video.play();
-      animate();
       const start = performance.now();
+      let lastSample = -Infinity,
+        regionSet = false;
+      const candidates = [];
+      let lastProgress = performance.now();
       while (!state.cancel && state.stream?.active) {
+        const position = state.player?.sample();
+        if (position?.ended) break;
+        const t = position?.time ?? (performance.now() - start) / 1000;
+        if (position && (!position.playing || t - lastSample < step * 0.8)) {
+          if (performance.now() - lastProgress > 35000)
+            throw Error(
+              "유튜브 재생이 멈췄어요. 영상 파일로 다시 시도해주세요.",
+            );
+          if (position.preparing)
+            status(state.samples ? "이어서 재생하는 중" : "영상 준비 중", "");
+          await delay(90);
+          continue;
+        }
+        lastProgress = performance.now();
+        if (position) status("자동 캡처 중", "");
+        lastSample = t;
         drawVideo();
-        const t = (performance.now() - start) / 1000,
-          r = detector.push(getFingerprint(), t);
+        if (!regionSet) {
+          const candidate = measureRegion();
+          // Reject the thumbnail, intro and transient controls while the player settles.
+          if (candidate.confidence) candidates.push(candidate);
+          if (candidates.length > 6) candidates.shift();
+          const reliable = candidates.filter((c) => c.confidence === 1);
+          if (
+            reliable.length < 3 &&
+            t < Math.min(4, (position?.duration || 16) / 4)
+          ) {
+            await delay(130);
+            continue;
+          }
+          state.crop = consensusRegion(
+            reliable.length
+              ? reliable
+              : candidates.length
+                ? candidates
+                : [candidate],
+          );
+          updateCrop();
+          regionSet = true;
+        }
+        const frame = getFingerprint();
+        const previous = detector.reference;
+        const r = detector.push(frame, t);
         state.samples++;
         state.score = r.score;
-        if (r.capture) await makeCapture(t);
+        if (r.capture) {
+          // The YouTube title fades out above the staff. Replace an early
+          // frame only when notation underneath that overlay stayed put.
+          const prior = state.captures.at(-1);
+          const replaceIntro =
+            position &&
+            prior &&
+            prior.time < 4.5 &&
+            t >= 3.5 &&
+            t < 6 &&
+            state.crop.y < 0.12 &&
+            distance(frame, previous, detector.options.ignoreColumns, 0.35) <
+              0.038 &&
+            distance(frame, previous, detector.options.ignoreColumns, 0.68) <
+              detector.options.threshold;
+          const item = await makeCapture(t);
+          if (item && replaceIntro) {
+            state.captures.splice(-2, 1);
+            releaseCapture(prior);
+          }
+        }
         updateStats();
-        $("#progressFill").style.width = "100%";
+        if (position?.duration > 0)
+          $("#progressFill").style.width =
+            Math.min(99, (100 * t) / position.duration) + "%";
+        else $("#statusText").textContent = timecode(t).slice(0, 5);
         await delay(step * 1000);
       }
+      releaseSharing();
+      state.mode = state.captures.length ? "images" : null;
+      enableSource();
     } else
       throw new Error(
         "자동 감지는 영상 파일 또는 공유한 유튜브 탭에서 시작할 수 있습니다.",
       );
-    if (!state.cancel) $("#progressFill").style.width = "100%";
-    status(
-      state.cancel
-        ? "분석을 중지했습니다"
-        : `${state.captures.length}개의 악보 화면을 모았습니다`,
-      state.cancel
-        ? "지금까지 모은 캡처는 그대로 남아 있습니다."
-        : "캡처를 확인하고 PDF로 저장하세요.",
-    );
+    finished =
+      (!state.cancel || state.mode === "images") && state.captures.length > 0;
+    if (finished) {
+      $("#progressFill").style.width = "100%";
+      status("PDF 만드는 중", "");
+      $("#stop").disabled = true;
+      await previewScore(true);
+      status(
+        state.cancel ? "여기까지 저장" : "악보 완성",
+        state.captures.length + "장",
+      );
+    } else if (state.cancel)
+      status(
+        "캡처 중지",
+        state.captures.length ? "저장한 캡처는 남아 있습니다." : "",
+      );
+    else status("악보를 찾지 못했어요", "영역을 조절하고 다시 캡처하세요.");
+    if (!state.mode)
+      showTabOptions("감지한 악보가 없어요. 다른 영상으로 시도해주세요.");
   } catch (e) {
-    status("분석이 중단됐습니다", e.message);
+    if (state.mode === "live") {
+      releaseSharing();
+      state.mode = state.captures.length ? "images" : null;
+      enableSource();
+      if (!state.mode) showTabOptions(e.message);
+      else {
+        state.cancel = true;
+        $("#stop").disabled = true;
+        status("재생 중단 · 일부만 캡처됨", e.message);
+        try {
+          await previewScore(true, e.message);
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+    }
+    status(
+      finished ? "PDF를 만들지 못했어요" : "분석이 중단됐습니다",
+      e.message,
+    );
     toast(e.message);
   } finally {
     state.video.pause();
     state.video.playbackRate = 1;
+    $("#stop").disabled = false;
     busy(false);
+    enableSource();
+    $("#analyze").hidden = state.mode !== "file";
     renderCaptures();
   }
 }
@@ -715,7 +900,6 @@ $("#resetDetection").onclick = () => {
   if (state.running) return;
   $("#sensitivity").value = 6;
   $("#sensitivityValue").textContent = "균형";
-  $("#sampleRate").value = ".2";
   $("#sampleRate").value = "0.2";
   $("#settle").value = 3;
   $("#ignorePlayhead").checked = true;
@@ -750,6 +934,11 @@ $$("[data-open]").forEach(
   (button) =>
     (button.onclick = () => {
       if (state.running || jobAbort) return;
+      if (button.dataset.open === "file") {
+        closeMenu();
+        $("#videoFile").click();
+        return;
+      }
       showWorkspace();
       $(".source-panel").style.display = "block";
       $(`[data-tab="${button.dataset.open}"]`).click();
@@ -760,13 +949,22 @@ $("#menuLoad").onclick = () => {
   if (!state.running && !jobAbort) $("#loadProject").click();
   closeMenu();
 };
-$("#youtubeUrl").oninput = () => {
+let linkTimer;
+$("#youtubeUrl").oninput = (e) => {
+  clearTimeout(linkTimer);
   const valid = Boolean(videoId($("#youtubeUrl").value));
   $("#linkForm").classList.toggle("valid", valid);
   $("#linkForm").classList.remove("invalid");
   $("#youtubeUrl").removeAttribute("aria-invalid");
   $("#linkFeedback").textContent = "";
   $("#linkFeedback").classList.remove("error");
+  if (valid && e && !e.isComposing && !state.running && !jobAbort) {
+    // Let Enter take precedence and never issue two requests for one paste.
+    linkTimer = setTimeout(
+      () => $("#linkForm").requestSubmit(),
+      e.inputType === "insertFromPaste" ? 80 : 380,
+    );
+  }
 };
 $("#landing").onpointermove = (e) => {
   if (document.body.classList.contains("working")) return;
@@ -825,7 +1023,8 @@ pairFromLink();
 window.addEventListener("hashchange", pairFromLink);
 $("#linkForm").onsubmit = async (e) => {
   e.preventDefault();
-  if (state.running || jobAbort) return;
+  clearTimeout(linkTimer);
+  if (state.running || jobAbort || $("#modal").open) return;
   const id = videoId($("#youtubeUrl").value);
   if (!id) {
     $("#linkForm").classList.add("invalid");
@@ -845,57 +1044,95 @@ $("#linkForm").onsubmit = async (e) => {
   $('[data-tab="youtube"]').click();
   state.source = `https://www.youtube.com/watch?v=${id}`;
   $("#openSource").href = state.source;
-  $("#youtubePreview").hidden = false;
-  $("#youtubePreview").innerHTML =
-    `<iframe src="https://www.youtube-nocookie.com/embed/${id}" title="YouTube 영상" allow="fullscreen; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
-  $("#connectionStatus").textContent = "영상을 열고 해당 탭을 연결하세요.";
+  $("#youtubePreview").hidden = true;
+  $("#youtubePreview").replaceChildren();
   const connection = savedBridge();
   if (connection) await connectYoutube(connection);
+  else if (canSharePlayer()) await captureTab(true);
+  else showTabOptions();
 };
-$("#shareTab").onclick = async () => {
-  if (!navigator.mediaDevices?.getDisplayMedia)
-    return toast(
-      "탭 연결은 데스크톱 Chrome·Edge에서 지원합니다. 메뉴에서 영상 파일을 선택할 수도 있어요.",
-    );
+function showTabOptions(message) {
+  const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia);
+  $("#connectionStatus").classList.remove("pending");
+  $("#connectionStatus").textContent =
+    message ||
+    (canShare
+      ? "유튜브 영상 탭을 공유하면 캡처가 시작됩니다."
+      : "여기서는 탭 공유가 지원되지 않아요. 영상 파일을 선택하면 바로 시작됩니다.");
+  $("#connectionActions").hidden = false;
+  $("#shareTab").hidden = !canSharePlayer();
+  $("#externalTab").hidden = !canShare;
+  $("#otherMethods").open = !canSharePlayer() && canShare;
+  $("#fallbackFile").hidden = canShare;
+  $("#youtubePreview").replaceChildren();
+  $("#youtubePreview").hidden = true;
+}
+async function captureTab(self) {
+  const id = videoId(state.source);
+  if (!id || state.running || jobAbort) return;
+  if (!navigator.mediaDevices?.getDisplayMedia || (self && !canSharePlayer()))
+    return showTabOptions();
+  const controller = new AbortController();
+  const { signal } = controller;
+  const container = $("#youtubePreview");
+  lockImport(controller);
+  let stream, player;
   try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: 10, displaySurface: "browser" },
-      audio: false,
-      preferCurrentTab: false,
-      selfBrowserSurface: "exclude",
-    });
-    cleanupSource();
+    $("#connectionStatus").textContent = self
+      ? "공유 창에서 ‘현재 탭’을 선택하세요."
+      : "유튜브 영상이 열린 탭을 선택하세요.";
+    container.hidden = !self;
+    if (self) {
+      document.body.classList.add("playing-tab");
+      $("#connectionStatus").classList.add("pending");
+    }
+    stream = await requestVideoTab(self ? container : null, signal);
+    signal.throwIfAborted();
+    stream.getVideoTracks()[0].onended = () => {
+      if (state.running && state.stream === stream) state.cancel = true;
+      else if (jobAbort === controller) controller.abort();
+    };
+    $("#connectionStatus").classList.remove("pending");
+    $("#connectionStatus").textContent = "영상 준비 중…";
+    if (self) player = await startPlayer(container, id, signal);
+    signal.throwIfAborted();
     state.stream = stream;
-    state.mode = "live";
+    state.player = player;
     state.video.srcObject = stream;
     await state.video.play();
+    signal.throwIfAborted();
+    state.mode = "live";
     drawVideo();
-    animate();
+    $("#scoreTitle").value = player?.title || "YouTube 악보";
+    $("#videoMeta").textContent = "탭 캡처";
     enableSource();
-    $("#videoMeta").textContent = "탭 캡처 · 실시간";
-    status(
-      "유튜브 탭이 연결됐습니다",
-      "악보 영역을 잡고 캡처를 시작하세요. 영상은 처음부터 재생해주세요.",
-    );
-    stream.getVideoTracks()[0].onended = () => {
-      state.cancel = true;
-      status(
-        "화면 공유가 종료됐습니다",
-        "모아둔 캡처를 검토하고 내보낼 수 있습니다.",
-      );
-    };
   } catch (e) {
-    toast(
-      e.name === "NotAllowedError" ? "화면 공유를 취소했습니다." : e.message,
-    );
+    stream?.getTracks().forEach((t) => t.stop());
+    if (jobAbort === controller) {
+      releaseSharing();
+      const message =
+        e.name === "NotAllowedError" ||
+        e.name === "InvalidStateError" ||
+        signal.aborted
+          ? "공유를 허용하면 바로 시작됩니다."
+          : e.message;
+      showTabOptions(message);
+    }
+    return;
+  } finally {
+    unlockImport(controller);
   }
-};
+  await analyze();
+}
+$("#shareTab").onclick = () => captureTab(true);
+$("#externalTab").onclick = () => captureTab(false);
+$("#fallbackFile").onclick = () => $("#videoFile").click();
 function showConnectionSettings() {
   if (state.running || jobAbort) return;
   closeMenu();
   const saved = savedBridge();
   modal(
-    `<div class="connection-modal"><h2>자동 연결</h2><p><a class="text-button" href="https://github.com/seungyeoning/tab-sheet-studio/tree/main/companion" target="_blank" rel="noopener">연결 도구 실행 ↗</a></p><p>도구가 보여주는 연결 링크를 열면 설정이 끝납니다.</p><details><summary>직접 연결 코드 입력</summary><label>주소<input id="bridgeUrl" value="http://127.0.0.1:8767"/></label><label>연결 코드<input id="bridgeToken" type="password" autocomplete="off"/></label></details><button id="importVideo" class="button primary">연결 저장</button><p id="importStatus" role="status"></p></div>`,
+    `<div class="connection-modal"><h2>자동 연결</h2><p><a class="text-button" href="https://github.com/seungyeoning/tab-sheet-studio/tree/main/companion" target="_blank" rel="noopener">연결 도구 받기 ↗</a></p><p>연결 도구가 연 탭에 링크를 붙여넣으세요.</p><details><summary>직접 연결 코드 입력</summary><label>주소<input id="bridgeUrl" value="http://127.0.0.1:8767"/></label><label>연결 코드<input id="bridgeToken" type="password" autocomplete="off"/></label></details><button id="importVideo" class="button primary">연결 저장</button><p id="importStatus" role="status"></p></div>`,
   );
   if (saved) {
     $("#bridgeUrl").value = saved.base;
@@ -940,12 +1177,8 @@ async function connectYoutube(connection) {
     "X-Madi-Token": connection.token,
   };
   const controller = new AbortController();
-  jobAbort = controller;
+  lockImport(controller);
   const timer = setTimeout(() => controller.abort(), 600000);
-  $("#linkForm").classList.add("busy");
-  $("#openYoutube").disabled = true;
-  $("#youtubeUrl").disabled = true;
-  $("#connectionActions").hidden = true;
   const progress = (message) => ($("#connectionStatus").textContent = message);
   try {
     progress("영상을 가져오는 중…");
@@ -980,27 +1213,26 @@ async function connectYoutube(connection) {
     if (!res.ok) throw Error("영상 파일을 받지 못했습니다.");
     const blob = await res.blob();
     controller.signal.throwIfAborted();
-    await loadVideo(blob, result.title || "YouTube 영상");
+    await loadVideo(blob, result.title || "YouTube 영상", controller.signal);
     controller.signal.throwIfAborted();
-    state.source = `https://www.youtube.com/watch?v=${id}`;
-    $("#autoCrop").click();
-    status("악보 영역을 확인해주세요", "맞으면 캡처를 시작하세요.");
     $("#youtubePreview").replaceChildren();
-    $("#editor").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
-    if (!controller.signal.aborted)
-      progress("자동 연결 실패. 도구를 실행하거나 영상 탭을 연결해주세요.");
-    else if (jobAbort === controller) progress("가져오기를 중지했습니다.");
+    if (jobAbort === controller) {
+      cleanupSource();
+      state.mode = null;
+      enableSource();
+      showTabOptions(
+        controller.signal.aborted
+          ? "가져오기 시간 초과"
+          : "자동 연결 실패. 탭 공유나 영상 파일로 계속할 수 있어요.",
+      );
+    }
+    return;
   } finally {
     clearTimeout(timer);
-    if (jobAbort === controller) jobAbort = null;
-    if (!jobAbort) {
-      $("#linkForm").classList.remove("busy");
-      $("#openYoutube").disabled = false;
-      $("#youtubeUrl").disabled = false;
-      $("#connectionActions").hidden = false;
-    }
+    unlockImport(controller);
   }
+  await analyze();
 }
 function outputOptions() {
   return {
@@ -1054,25 +1286,52 @@ $("#scoreStyle").onchange = () => {
   $("#showTime").checked = !classic;
   $("#rowsPerPage").value = classic ? "auto" : "5";
 };
+async function previewScore(automatic = false, interruption = "") {
+  const options = outputOptions();
+  const bytes = await buildPDF(state.captures, options);
+  if (pdfPreviewURL) URL.revokeObjectURL(pdfPreviewURL);
+  pdfPreviewURL = URL.createObjectURL(
+    new Blob([bytes], { type: "application/pdf" }),
+  );
+  modal(
+    '<div class="score-ready"><h2 id="previewHeading"></h2><iframe id="pdfPreviewFrame" class="pdf-preview-frame" title="악보 PDF"></iframe><div class="ready-actions"><button class="text-button" id="editResult">편집</button><a id="pdfPreviewOpen" class="text-button" target="_blank" rel="noopener">새 탭 ↗</a><a id="saveResult" class="button primary">PDF 다운로드</a></div></div>',
+  );
+  $("#previewHeading").textContent = automatic
+    ? state.cancel
+      ? "여기까지 저장"
+      : "악보 완성"
+    : "미리보기";
+  if (interruption) {
+    $("#previewHeading").textContent = "재생 중단 · 일부만 캡처됨";
+    const warning = document.createElement("p");
+    warning.textContent = interruption;
+    $("#previewHeading").after(warning);
+  }
+  $("#pdfPreviewFrame").src = pdfPreviewURL + "#view=FitH";
+  $("#pdfPreviewOpen").href = pdfPreviewURL;
+  $("#saveResult").href = pdfPreviewURL;
+  $("#saveResult").download =
+    safeName(options.title) +
+    (automatic && state.cancel ? "_일부.pdf" : ".pdf");
+  $("#editResult").onclick = () => $("#modal").close();
+}
+$("#modal").addEventListener("close", () => {
+  if ($("#pdfPreviewFrame")) {
+    $("#modalBody").replaceChildren();
+    if (pdfPreviewURL) URL.revokeObjectURL(pdfPreviewURL);
+    pdfPreviewURL = null;
+  }
+});
 $("#previewPDF").onclick = async () => {
   const button = $("#previewPDF");
   button.disabled = true;
-  button.textContent = "미리보기를 만드는 중…";
+  button.textContent = "만드는 중…";
   try {
-    const bytes = await buildPDF(state.captures, outputOptions());
-    if (pdfPreviewURL) URL.revokeObjectURL(pdfPreviewURL);
-    pdfPreviewURL = URL.createObjectURL(
-      new Blob([bytes], { type: "application/pdf" }),
-    );
-    modal(
-      '<span class="eyebrow">SCORE PREVIEW</span><h2>악보 모양 미리보기</h2><iframe id="pdfPreviewFrame" class="pdf-preview-frame" title="생성한 악보 PDF 미리보기"></iframe><p class="hint">브라우저에 PDF가 표시되지 않으면 새 탭에서 열어주세요.</p><a id="pdfPreviewOpen" class="button" target="_blank" rel="noopener">새 탭에서 보기 ↗</a>',
-    );
-    $("#pdfPreviewFrame").src = pdfPreviewURL;
-    $("#pdfPreviewOpen").href = pdfPreviewURL;
+    await previewScore();
   } catch (e) {
     toast("미리보기 생성 실패: " + e.message);
   } finally {
-    button.disabled = !state.captures.length;
+    button.disabled = state.running || !state.captures.length;
     button.textContent = "미리보기";
   }
 };
@@ -1333,17 +1592,19 @@ $("#demo").onclick = async () => {
 };
 function resetProject() {
   if (state.running) return false;
+  clearTimeout(linkTimer);
   if (
     state.captures.length &&
     !confirm("현재 작업을 비울까요? 필요한 작업은 먼저 저장해주세요.")
   )
     return false;
-  jobAbort?.abort();
-  jobAbort = null;
+  if (jobAbort) {
+    jobAbort.abort();
+    unlockImport(jobAbort);
+  }
   $("#linkForm").classList.remove("busy");
   $("#openYoutube").disabled = false;
   $("#youtubeUrl").disabled = false;
-  $("#connectionActions").hidden = false;
   cleanupSource();
   state.captures.forEach(releaseCapture);
   state.deleted.forEach((a) => releaseCapture(a.c));
@@ -1365,8 +1626,12 @@ function resetProject() {
   $("#showSource").checked = false;
   $("#youtubePreview").hidden = true;
   $("#youtubePreview").replaceChildren();
+  $("#connectionStatus").classList.remove("pending");
+  $("#connectionStatus").textContent = "";
+  $("#connectionActions").hidden = true;
   $("#youtubeUrl").value = "";
   $("#youtubeUrl").oninput();
+  $("#videoFile").value = "";
   $("#workspace").hidden = true;
   $(".source-panel").style.display = "";
   document.body.classList.remove("working", "has-source");

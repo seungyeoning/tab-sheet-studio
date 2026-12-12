@@ -20,6 +20,14 @@ const assert = require("node:assert/strict");
       body: '<body style="background:#18241e;margin:0"></body>',
     }),
   );
+  // Never open an OS permission picker in this automated test.
+  await page.addInitScript(() => {
+    window.permissionRequests = 0;
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      window.permissionRequests++;
+      throw new DOMException("Simulated cancellation", "NotAllowedError");
+    };
+  });
   await page.goto(url, { waitUntil: "networkidle" });
   assert.equal(await page.locator("#workspace").isVisible(), false);
   assert.equal(await page.locator("input:visible").count(), 1);
@@ -39,6 +47,8 @@ const assert = require("node:assert/strict");
     .locator("#youtubeUrl")
     .fill("https://youtu.be/AT9fh9a1Gj0?list=example");
   await page.locator("#youtubeUrl").press("Enter");
+  await page.locator("#shareTab").waitFor();
+  assert.equal(await page.evaluate(() => window.permissionRequests), 1);
   assert.equal(await page.locator("#workspace").isVisible(), true);
   assert.equal(
     await page.locator("#openSource").getAttribute("href"),
@@ -88,7 +98,6 @@ const assert = require("node:assert/strict");
   await page.waitForFunction(() => location.hash === "");
   assert.equal(await page.evaluate(() => location.hash), "");
   await page.locator("#youtubeUrl").fill("https://youtu.be/AT9fh9a1Gj0");
-  await page.locator("#youtubeUrl").press("Enter");
   await page.waitForFunction(() =>
     document
       .querySelector("#connectionStatus")
@@ -123,6 +132,8 @@ const assert = require("node:assert/strict");
         homepageInputs: 1,
         invalidUrlRejected: true,
         linkEnter: true,
+        linkOnly: true,
+        permissionRetry: true,
         progressiveEditor: true,
         pairingFragmentRemoved: true,
         rememberedBridgeRequested: true,

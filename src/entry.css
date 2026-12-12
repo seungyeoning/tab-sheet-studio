@@ -565,3 +565,223 @@ details[open] > summary::after {
   z-index: -1;
   pointer-events: none;
 }
+
+body.dragging-video .link-input,
+body.dragging-video .dropzone {
+  border-color: var(--green);
+  background: #e8f1e7;
+  outline: 4px solid #2d624d20;
+}
+body.processing #editor {
+  display: flex;
+  flex-direction: column;
+  max-width: 830px;
+  margin: auto;
+}
+body.processing .main-column {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+body.processing .progress-panel {
+  order: -1;
+}
+body.processing
+  :is(
+    .sidebar,
+    .crop-toolbar,
+    .crop-details,
+    .scrubber,
+    .crop-box span,
+    .crop-box i,
+    .stepper ~ button,
+    .video-panel .panel-heading,
+    #landing,
+    .header
+  ) {
+  display: none;
+}
+body.processing .workspace {
+  padding-top: clamp(15px, 5vh, 56px);
+}
+body.processing .workspace > .section-heading {
+  justify-content: center;
+}
+body.processing #stage {
+  pointer-events: none;
+  touch-action: auto;
+}
+body.processing .stage {
+  margin: 0;
+  border-radius: 16px;
+}
+body.processing .video-panel {
+  padding: 0;
+  overflow: hidden;
+}
+body.processing .progress-track i {
+  transition: width 0.18s linear;
+}
+body.processing #changeScore {
+  display: none;
+}
+body.processing .progress-header p:empty {
+  display: none;
+}
+dialog:has(.score-ready) {
+  width: min(850px, 95vw);
+  max-height: 96svh;
+  padding: 24px;
+}
+.score-ready h2 {
+  font-size: 21px;
+  margin: 0 0 18px;
+}
+.score-ready iframe {
+  height: min(70svh, 900px);
+}
+.ready-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 14px;
+}
+.ready-actions .primary {
+  margin-left: auto;
+}
+@media (max-width: 520px) {
+  dialog:has(.score-ready) {
+    padding: 18px 14px;
+  }
+  .ready-actions {
+    gap: 14px;
+  }
+  .ready-actions .primary {
+    padding: 12px;
+    font-size: 13px;
+  }
+}
+
+#otherMethods {
+  width: 100%;
+  margin-top: 6px;
+}
+#otherMethods > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 12px 0;
+}
+#otherMethods .text-button {
+  margin: 0;
+}
+#shareTab,
+#fallbackFile {
+  width: 100%;
+}
+#youtubePreview {
+  background: #16211c;
+  aspect-ratio: 16/9;
+  border-radius: 0;
+}
+#youtubePreview iframe {
+  margin: 0;
+  border-radius: 0;
+  height: 100%;
+}
+body.playing-tab .source-panel {
+  display: block;
+  width: min(1080px, calc((100svh - 232px) * 16 / 9), 100%);
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+body.playing-tab .source-body {
+  padding: 0;
+}
+body.playing-tab .tabs,
+body.playing-tab.processing
+  :is(.video-panel, #connectionStatus, #connectionActions) {
+  display: none !important;
+}
+body.playing-tab.processing .workspace {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+}
+body.playing-tab.processing .workspace > .section-heading {
+  display: none;
+}
+body.playing-tab.processing .source-panel {
+  margin: 0;
+  order: 1;
+}
+body.playing-tab.processing #editor {
+  order: 2;
+  margin: 0;
+  width: min(1080px, 100%);
+  max-width: none;
+}
+body.playing-tab.processing {
+  overflow: hidden;
+}
+body.playing-tab.processing .progress-panel {
+  padding: 16px 22px;
+}
+body.playing-tab.processing .progress-track {
+  margin: 12px 0;
+}
+body.playing-tab.processing .progress-meta {
+  margin: 0;
+}
+body.playing-tab.processing .main-column {
+  gap: 0;
+}
+body.playing-tab:not(.processing) .workspace {
+  padding: 0 0 20px;
+}
+body.playing-tab:not(.processing) #youtubePreview:empty {
+  background: transparent;
+  min-height: 200px;
+}
+body.playing-tab:not(.processing) .connection-status.pending {
+  color: var(--green);
+  font-weight: 500;
+  font-size: 16px;
+}
+body.playing-tab:not(.processing) #source-youtube {
+  display: flex;
+  flex-direction: column;
+}
+body.playing-tab:not(.processing) #source-youtube[hidden] {
+  display: none;
+}
+body.playing-tab:not(.processing) .connection-status {
+  order: -1;
+}
+
+body.playing-tab:not(.processing) .connection-status {
+  text-align: center;
+}
+body.working:not(.has-source)
+  .workspace:has(#source-youtube:not([hidden]))
+  .tabs {
+  display: none;
+}
+body.working:not(.has-source):not(.playing-tab)
+  .workspace:has(#source-youtube:not([hidden]))
+  .source-panel {
+  border: none;
+  background: transparent;
+  max-width: 480px;
+}
+body.working:not(.has-source)
+  .workspace:has(#source-youtube:not([hidden]))
+  .connection-status {
+  text-align: center;
+}

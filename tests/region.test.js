@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { suggestScoreRegion } from "../src/region.js";
+import { suggestScoreRegion, consensusRegion } from "../src/region.js";
 function frame(top, height, dark = true) {
   const w = 640,
     h = 360,
@@ -34,4 +34,15 @@ test("bottom light score plate includes all staff lines without the performance 
   const c = frame(245, 115, false);
   assert.ok(c.y > 0.66 && c.y < 0.69);
   assert.ok(c.y + c.h > 0.99);
+});
+
+test("the persistent staff wins over a title card and a transient band", () => {
+  const intro = { confidence: 0, crop: { x: 0, y: 0, w: 1, h: 0.39 } };
+  const performance = {
+    confidence: 0.45,
+    crop: { x: 0, y: 0.29, w: 1, h: 0.39 },
+  };
+  const score = { confidence: 1, crop: { x: 0, y: 0.705, w: 1, h: 0.295 } };
+  const selected = consensusRegion([intro, performance, score]);
+  assert.deepEqual(selected, score.crop);
 });
