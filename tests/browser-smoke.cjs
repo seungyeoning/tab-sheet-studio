@@ -11,7 +11,9 @@ const path = require("path");
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("http://127.0.0.1:5173/", { waitUntil: "networkidle" });
+  await page.goto(process.env.MADI_URL || "http://127.0.0.1:5173/", {
+    waitUntil: "networkidle",
+  });
   await page.screenshot({ path: "qa/desktop-initial.png", fullPage: true });
   await page.locator("#menuToggle").click();
   await page.locator("#demo").click();
@@ -49,7 +51,9 @@ const path = require("path");
   await page.locator("#modal").waitFor({ state: "hidden" });
   const mobile = await context.newPage();
   await mobile.setViewportSize({ width: 390, height: 844 });
-  await mobile.goto("http://127.0.0.1:5173/", { waitUntil: "networkidle" });
+  await mobile.goto(process.env.MADI_URL || "http://127.0.0.1:5173/", {
+    waitUntil: "networkidle",
+  });
   await mobile.screenshot({ path: "qa/mobile.png", fullPage: true });
   const overflow = await mobile.evaluate(
     () => document.documentElement.scrollWidth > innerWidth,

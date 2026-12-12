@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { zipSync, strToU8 } from "fflate";
 import { safeName, timecode, clamp } from "./detector.js";
-import { SCORE_PAGE, planScorePages } from "./score-layout.js";
+import { readPanel, combinePanels } from "./transcribe.js";
 export function download(blob, name) {
   const url = URL.createObjectURL(blob),
     a = document.createElement("a");
@@ -195,188 +195,39 @@ async function buildStudioPDF(captures, o) {
   }
   return pdf.save();
 }
-const SERIF = '"Noto Serif KR", "Batang", "Times New Roman", serif';
-function wrapLine(ctx, text, width, maximumLines = 2) {
-  const lines = [];
-  let line = "";
-  for (const char of String(text || "")) {
-    if (line && ctx.measureText(line + char).width > width) {
-      lines.push(line);
-      line = char;
-    } else line += char;
-  }
-  if (line) lines.push(line);
-  if (lines.length > maximumLines) {
-    lines.length = maximumLines;
-    while (ctx.measureText(lines.at(-1) + "…").width > width)
-      lines[lines.length - 1] = lines.at(-1).slice(0, -1);
-    lines[lines.length - 1] += "…";
-  }
-  return lines;
-}
-function classicHeader(o) {
-  const { width: W, left, right } = SCORE_PAGE;
-  const c = document.createElement("canvas");
-  c.width = Math.ceil(W * 3);
-  c.height = 700;
-  const ctx = c.getContext("2d");
-  ctx.scale(3, 3);
-  ctx.font = `32px ${SERIF}`;
-  const title = wrapLine(ctx, o.title || "나의 연습 악보", W - left - right, 2);
-  const extra = title.length > 1 ? 36 : 0;
-  const credits = String(o.credits || "")
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 4);
-  if (o.artist) credits.push(o.artist);
-  const headerH = Math.max(164 + extra, 80 + extra + credits.length * 13 + 30);
-  c.height = Math.ceil(headerH * 3);
-  const g = c.getContext("2d");
-  g.scale(3, 3);
-  g.fillStyle = "white";
-  g.fillRect(0, 0, W, headerH);
-  g.fillStyle = "#111";
-  g.textBaseline = "middle";
-  g.textAlign = "center";
-  g.font = `32px ${SERIF}`;
-  title.forEach((line, i) =>
-    g.fillText(line, W / 2, 53 + i * 36, W - left - right),
-  );
-  g.textAlign = "left";
-  g.font = `9.5px ${SERIF}`;
-  wrapLine(g, o.subtitle, (W - left - right) * 0.58, 2).forEach((line, i) =>
-    g.fillText(line, left, 94 + extra + i * 13),
-  );
-  g.textAlign = "right";
-  g.font = `9.5px ${SERIF}`;
-  credits.forEach((line, i) =>
-    g.fillText(line, W - right, 80 + extra + i * 13, (W - left - right) * 0.4),
-  );
-  return { canvas: c, height: headerH };
-}
-function classicText(text, width, height, size = 8, align = "left") {
-  const c = document.createElement("canvas");
-  c.width = Math.ceil(width * 3);
-  c.height = Math.ceil(height * 3);
-  const g = c.getContext("2d");
-  g.scale(3, 3);
-  g.fillStyle = "white";
-  g.fillRect(0, 0, width, height);
-  g.fillStyle = "#111";
-  g.font = `${size}px ${SERIF}`;
-  g.textBaseline = "middle";
-  g.textAlign = align;
-  g.fillText(
-    text,
-    align === "center" ? width / 2 : align === "right" ? width : 0,
-    height / 2,
-    width,
-  );
-  return c;
-}
-async function buildClassicPDF(captures, o) {
-  if (!captures.length) throw Error("캡처가 없습니다.");
-  // Request the exact title/credit glyphs before painting the serif header.
-  await Promise.allSettled([
-    document.fonts.load('32px "Noto Serif KR"', String(o.title || "악보")),
-    document.fonts.load(
-      '10px "Noto Serif KR"',
-      [
-        o.subtitle,
-        o.artist,
-        o.credits,
-        o.partName,
-        ...captures.map((c) => c.label),
-      ]
-        .filter(Boolean)
-        .join(" ") || "연주",
-    ),
-  ]);
-  await document.fonts.ready;
-  const pdf = await PDFDocument.create();
-  pdf.setTitle(o.title);
-  pdf.setAuthor(o.artist || "");
-  pdf.setSubject("연주용 TAB 악보 · 원본 악보단과 표기 보존");
-  const header = classicHeader(o),
-    { width: W, height: H, left, right } = SCORE_PAGE,
-    usable = W - left - right;
-  const items = captures.map((c) => ({
-    ...c,
-    hasLabel: Boolean(c.label || o.showTime),
-  }));
-  const pages = planScorePages(items, {
-    firstTop: H - header.height,
-    rows: o.rows,
-    gap: o.gap,
-  });
-  for (let pi = 0; pi < pages.length; pi++) {
-    const page = pdf.addPage([W, H]);
-    if (pi === 0) {
-      const image = await pdf.embedPng(await png(header.canvas));
-      page.drawImage(image, {
-        x: 0,
-        y: H - header.height,
-        width: W,
-        height: header.height,
-      });
+const parsed = new WeakMap();
+export async function getScore(captures, o) {
+  const panels = [];
+  for (const item of captures) {
+    const key = item.clean || item.raw;
+    const cached = parsed.get(key);
+    if (cached && cached.contrast === o.contrast) {
+      panels.push(cached.panel);
+      continue;
     }
-    for (const place of pages[pi]) {
-      const item = captures[place.index],
-        image = await renderClean(item, o);
-      const pic = await pdf.embedPng(await png(image));
-      page.drawImage(pic, {
-        x: place.x,
-        y: place.y,
-        width: place.width,
-        height: place.height,
-      });
-      const label = [item.label, o.showTime ? timecode(item.time) : ""]
-        .filter(Boolean)
-        .join(" · ");
-      if (label) {
-        const tag = await pdf.embedPng(
-          await png(classicText(label, usable, 13, 7.5)),
-        );
-        page.drawImage(tag, {
-          x: left,
-          y: place.labelY,
-          width: usable,
-          height: 13,
-        });
-      }
-      if (pi === 0 && place.index === 0 && o.partName) {
-        const tag = await pdf.embedPng(
-          await png(classicText(o.partName, 29, 20, 7, "right")),
-        );
-        page.drawImage(tag, {
-          x: 3,
-          y: place.y + place.height * 0.48,
-          width: 29,
-          height: 20,
-        });
-      }
-    }
-    const number = await pdf.embedPng(
-      await png(classicText(String(pi + 1), 40, 14, 8, "center")),
-    );
-    page.drawImage(number, { x: (W - 40) / 2, y: 18, width: 40, height: 14 });
-    if (o.showSource && o.source) {
-      const source = await pdf.embedPng(
-        await png(classicText(o.source, usable, 12, 6.2)),
-      );
-      page.drawImage(source, { x: left, y: 34, width: usable, height: 12 });
-    }
+    const canvas = await renderClean(item, {
+      contrast: o.contrast,
+      // Imported copies may already have been normalized on export. Preserve thin counters.
+      white: !item.manual || o.contrast !== 1,
+    });
+    const image = canvas
+      .getContext("2d")
+      .getImageData(0, 0, canvas.width, canvas.height);
+    const panel = readPanel(image);
+    parsed.set(key, { contrast: o.contrast, panel });
+    panels.push(panel);
+    canvas.width = 0;
   }
-  return pdf.save();
+  return combinePanels(panels);
 }
-export async function buildPDF(captures, o) {
-  return o.style === "studio"
-    ? buildStudioPDF(captures, o)
-    : buildClassicPDF(captures, o);
+export async function buildPDF(captures, o, score) {
+  if (o.style === "studio") return buildStudioPDF(captures, o);
+  const { engrave } = await import("./engrave.js");
+  score ??= await getScore(captures, o);
+  return engrave(score.measures, o);
 }
-export async function exportPDF(captures, o) {
-  const bytes = await buildPDF(captures, o);
+export async function exportPDF(captures, o, score) {
+  const bytes = await buildPDF(captures, o, score);
   download(
     new Blob([bytes], { type: "application/pdf" }),
     safeName(o.title) + ".pdf",

@@ -31,6 +31,7 @@ const path = require("node:path");
   await page.locator("#partName").fill("Gt. 1");
   await page.locator("#previewPDF").click();
   await page.locator("#pdfPreviewFrame").waitFor();
+  assert.equal(await page.locator("#saveXML").isVisible(), true);
   const preview = await page.locator("#pdfPreviewFrame").getAttribute("src");
   assert.ok(preview.startsWith("blob:"));
   const previewBytes = await page.evaluate(
@@ -125,6 +126,19 @@ const path = require("node:path");
     for (const input of await imported.locator(".capture-label").all())
       await input.fill("");
     await imported.locator("#scoreTitle").fill("악보 출력 검증");
+    await imported.locator("#previewPDF").click();
+    await imported.locator("#saveXML").waitFor();
+    const xmlWait = imported.waitForEvent("download");
+    await imported.locator("#saveXML").click();
+    await (await xmlWait).saveAs("qa/classic-import.musicxml");
+    if (process.env.MADI_EXPECT_STRINGS) {
+      const xml = fs.readFileSync("qa/classic-import.musicxml", "utf8");
+      assert.equal(
+        xml.match(/<string>/g)?.length,
+        2 * Number(process.env.MADI_EXPECT_STRINGS),
+      );
+    }
+    await imported.locator("#closeModal").click();
     const downloadWait = imported.waitForEvent("download");
     await imported.locator("#pdf").click();
     await (await downloadWait).saveAs("qa/classic-import.pdf");

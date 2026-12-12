@@ -13,7 +13,7 @@ const { PDFDocument } = require("pdf-lib");
   page.on("pageerror", (e) => errors.push(e.message));
   const paired = !!process.env.MADI_TEST_PAIR;
   const url = process.env.MADI_URL || "http://127.0.0.1:4173/";
-  const tag = paired ? "auto-link" : "auto-file";
+  const tag = paired ? "score-link" : "score-file";
   if (paired) {
     const { token, port } = JSON.parse(
       fs.readFileSync(process.env.MADI_TEST_PAIR),
@@ -66,6 +66,15 @@ const { PDFDocument } = require("pdf-lib");
   );
   await page.locator("#pdfPreviewFrame").waitFor({ timeout: 10000 });
   const times = await page.locator(".capture-card-top>span").allTextContents();
+  const xmlWait = page.waitForEvent("download");
+  await page.locator("#saveXML").click();
+  const xmlFile = "qa/" + tag + ".musicxml";
+  await (await xmlWait).saveAs(xmlFile);
+  const xml = fs.readFileSync(xmlFile, "utf8");
+  assert.equal(xml.match(/<measure number=/g)?.length, 118);
+  assert.ok(xml.includes("<sign>TAB</sign>"));
+  assert.ok(xml.includes("<harmony>"));
+  assert.equal(xml.match(/<string>/g)?.length, 1046 * 2);
   const wait = page.waitForEvent("download");
   await page.locator("#saveResult").click();
   const output = "qa/" + tag + ".pdf";

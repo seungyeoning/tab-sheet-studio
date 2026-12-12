@@ -1,5 +1,7 @@
 import { canSharePlayer, requestVideoTab, startPlayer } from "./tab-player.js";
 import "./style.css";
+import { musicXML } from "./musicxml.js";
+import { scoreName } from "./notation.js";
 import "./entry.css";
 import { renderApp } from "./view.js";
 import { regionCandidate, consensusRegion } from "./region.js";
@@ -21,6 +23,7 @@ import {
   download,
   renderClean,
   buildPDF,
+  getScore,
 } from "./outputs.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
@@ -232,9 +235,15 @@ async function loadVideo(file, title, signal) {
   state.mode = "file";
   state.source = title ? state.source : file.name || "영상 파일";
   $("#videoMeta").textContent = timecode(duration).slice(0, 5);
-  $("#scoreTitle").value =
-    title || state.source.replace(/\.(mp4|m4v|webm|mov|ogv|ogg)$/i, "");
+  setScoreTitle(
+    title || state.source.replace(/\.(mp4|m4v|webm|mov|ogv|ogg)$/i, ""),
+  );
   enableSource();
+}
+function setScoreTitle(raw) {
+  const { title, artist } = scoreName(raw);
+  $("#scoreTitle").value = title;
+  $("#scoreArtist").value = artist;
 }
 function lockImport(controller) {
   clearTimeout(linkTimer);
@@ -841,7 +850,7 @@ async function analyze() {
       (!state.cancel || state.mode === "images") && state.captures.length > 0;
     if (finished) {
       $("#progressFill").style.width = "100%";
-      status("PDF 만드는 중", "");
+      status("오선보와 TAB를 그리는 중", "");
       $("#stop").disabled = true;
       await previewScore(true);
       status(
@@ -1103,7 +1112,7 @@ async function captureTab(self) {
     signal.throwIfAborted();
     state.mode = "live";
     drawVideo();
-    $("#scoreTitle").value = player?.title || "YouTube 악보";
+    setScoreTitle(player?.title || "YouTube 악보");
     $("#videoMeta").textContent = "탭 캡처";
     enableSource();
   } catch (e) {
@@ -1259,8 +1268,17 @@ async function outputTask(kind) {
   btn.textContent = "파일을 만드는 중…";
   try {
     const options = outputOptions();
-    if (kind === "pdf") await exportPDF(state.captures, options);
-    else await exportZIP(state.captures, options);
+    if (kind === "pdf") {
+      const score =
+        options.style === "classic"
+          ? await getScore(state.captures, options)
+          : null;
+      if (score?.skipped.length) {
+        await previewScore();
+        return;
+      }
+      await exportPDF(state.captures, options, score);
+    } else await exportZIP(state.captures, options);
     toast(
       kind === "pdf"
         ? "PDF 악보를 저장했습니다."
@@ -1276,10 +1294,13 @@ async function outputTask(kind) {
 let pdfPreviewURL;
 function updateLayoutHint() {
   const classic = $("#scoreStyle").value === "classic";
+  for (const id of ["#showTime", "#whitePaper"])
+    $(id).closest("label").hidden = classic;
   $("#layoutHint").textContent = classic
-    ? "명조 제목, 오른쪽 크레딧, 실제 악보 높이에 맞춘 배치"
+    ? "표준 튜닝 · 4/4 기준 · 프렛과 박자 자동 판독"
     : "캡처 모음에 제목과 시각을 함께 표시하는 기존 양식";
 }
+updateLayoutHint();
 $("#scoreStyle").onchange = () => {
   const classic = $("#scoreStyle").value === "classic";
   updateLayoutHint();
@@ -1288,19 +1309,56 @@ $("#scoreStyle").onchange = () => {
 };
 async function previewScore(automatic = false, interruption = "") {
   const options = outputOptions();
-  const bytes = await buildPDF(state.captures, options);
+  const score =
+    options.style === "classic"
+      ? await getScore(state.captures, options)
+      : null;
+  const bytes = await buildPDF(state.captures, options, score);
   if (pdfPreviewURL) URL.revokeObjectURL(pdfPreviewURL);
   pdfPreviewURL = URL.createObjectURL(
     new Blob([bytes], { type: "application/pdf" }),
   );
   modal(
-    '<div class="score-ready"><h2 id="previewHeading"></h2><iframe id="pdfPreviewFrame" class="pdf-preview-frame" title="악보 PDF"></iframe><div class="ready-actions"><button class="text-button" id="editResult">편집</button><a id="pdfPreviewOpen" class="text-button" target="_blank" rel="noopener">새 탭 ↗</a><a id="saveResult" class="button primary">PDF 다운로드</a></div></div>',
+    '<div class="score-ready"><h2 id="previewHeading"></h2><p id="scoreDetails" hidden></p><iframe id="pdfPreviewFrame" class="pdf-preview-frame" title="악보 PDF"></iframe><div class="ready-actions"><button class="text-button" id="editResult">편집</button><a id="pdfPreviewOpen" class="text-button" target="_blank" rel="noopener">새 탭 ↗</a><button class="text-button" id="saveXML" hidden>MusicXML</button><a id="saveResult" class="button primary">PDF 다운로드</a></div></div>',
   );
-  $("#previewHeading").textContent = automatic
-    ? state.cancel
-      ? "여기까지 저장"
-      : "악보 완성"
-    : "미리보기";
+  $("#previewHeading").textContent = score?.skipped.length
+    ? "일부 화면 판독 실패"
+    : automatic
+      ? state.cancel
+        ? "여기까지 저장"
+        : "악보 완성"
+      : "미리보기";
+  if (score) {
+    const info = $("#scoreDetails"),
+      xml = $("#saveXML");
+    const notes = [score.measures.length + "마디", "표준 튜닝", "4/4 추정"];
+    if (score.review.length) notes.push("검토 " + score.review.length + "마디");
+    if (score.skipped.length)
+      notes.push("판독 실패 " + score.skipped.join(", ") + "번 화면");
+    info.textContent = notes.join(" · ");
+    if (score.review.length) {
+      const toggle = document.createElement("button");
+      toggle.className = "text-button";
+      toggle.textContent = "번호 보기";
+      const numbers = document.createElement("span");
+      numbers.textContent = "  " + score.review.join(", ");
+      numbers.hidden = true;
+      toggle.onclick = () => {
+        numbers.hidden = !numbers.hidden;
+        toggle.textContent = numbers.hidden ? "번호 보기" : "접기";
+      };
+      info.append(" ", toggle, numbers);
+    }
+    info.hidden = false;
+    xml.hidden = false;
+    xml.onclick = () =>
+      download(
+        new Blob([musicXML(score.measures, options)], {
+          type: "application/vnd.recordare.musicxml+xml",
+        }),
+        safeName(options.title) + ".musicxml",
+      );
+  }
   if (interruption) {
     $("#previewHeading").textContent = "재생 중단 · 일부만 캡처됨";
     const warning = document.createElement("p");
@@ -1498,7 +1556,10 @@ $("#imageFiles").onchange = async (e) => {
       ctx.drawImage(im, 0, 0);
       im.close();
       state.mode = "images";
-      state.crop = { x: 0, y: 0, w: 1, h: 1 };
+      state.crop =
+        canvas.height > canvas.width * 0.32
+          ? measureRegion().crop
+          : { x: 0, y: 0, w: 1, h: 1 };
       const c = await makeCapture(state.captures.length, { manual: true });
       c.label = file.name.replace(/\.[^.]+$/, "");
     }
@@ -1653,7 +1714,7 @@ $("#reset").onclick = resetProject;
 $("#aboutAlgorithm").onclick = () => {
   closeMenu();
   modal(
-    `<h2>영상 → 캡처 → 악보</h2><p>바뀐 악보를 모으고, 순서대로 PDF로 만듭니다.</p><a href="https://github.com/seungyeoning/tab-sheet-studio/blob/main/docs/ALGORITHM.md" target="_blank" rel="noopener" class="text-button">자세한 작동 방식 ↗</a>`,
+    `<h2>영상 → 캡처 → 악보</h2><p>6줄 TAB를 읽어 오선보와 TAB로 옮깁니다.</p><a href="https://github.com/seungyeoning/tab-sheet-studio/blob/main/docs/ALGORITHM.md" target="_blank" rel="noopener" class="text-button">자세한 작동 방식 ↗</a>`,
   );
 };
 window.addEventListener("beforeunload", (e) => {

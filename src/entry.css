@@ -637,11 +637,17 @@ dialog:has(.score-ready) {
   font-size: 21px;
   margin: 0 0 18px;
 }
+#scoreDetails {
+  margin: -10px 0 14px;
+  font-size: 13px;
+  color: var(--muted, #54615c);
+}
 .score-ready iframe {
-  height: min(70svh, 900px);
+  height: min(66svh, 900px);
 }
 .ready-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 20px;
   margin-top: 14px;
@@ -654,7 +660,7 @@ dialog:has(.score-ready) {
     padding: 18px 14px;
   }
   .ready-actions {
-    gap: 14px;
+    gap: 10px;
   }
   .ready-actions .primary {
     padding: 12px;
